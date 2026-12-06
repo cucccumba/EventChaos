@@ -1,8 +1,10 @@
 # EventChaos
-[![Go Version](https://img.shields.io/github/go-mod/go-version/cucccumba/eventchaos)](https://go.dev/)
-[![License](https://img.shields.io/github/license/cucccumba/eventchaos)](LICENSE)
-[![GitHub Release](https://img.shields.io/github/v/release/cucccumba/eventchaos?include_prereleases)](https://github.com/cucccumba/eventchaos/releases)
 [![CI](https://github.com/cucccumba/eventchaos/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/cucccumba/eventchaos/actions/workflows/ci.yml)
+[![Codecov](https://codecov.io/gh/cucccumba/eventchaos/branch/main/graph/badge.svg)](https://codecov.io/gh/cucccumba/eventchaos)
+[![Go Version](https://img.shields.io/github/go-mod/go-version/cucccumba/eventchaos?logo=go)](https://go.dev/)
+[![Go Report Card](https://goreportcard.com/badge/github.com/cucccumba/eventchaos)](https://goreportcard.com/report/github.com/cucccumba/eventchaos)
+[![License](https://img.shields.io/github/license/cucccumba/eventchaos)](https://github.com/cucccumba/eventchaos/blob/main/LICENSE)
+[![Release](https://img.shields.io/github/v/release/cucccumba/eventchaos?include_prereleases)](https://github.com/cucccumba/eventchaos/releases)
 [![prek](https://img.shields.io/badge/prek-enabled-brightgreen)](https://github.com/j178/prek)
 
 **Deterministic chaos testing toolkit for event-driven systems.**
