@@ -19,6 +19,7 @@ type Config struct {
 	Duplicate DuplicateConfig
 	Drop      DropConfig
 	Reorder   ReorderConfig
+	SyncDelay SyncDelayConfig
 }
 
 type SourceConfig struct {
@@ -44,6 +45,13 @@ type DropConfig struct {
 type ReorderConfig struct {
 	Enabled bool
 	Window  int
+}
+
+type SyncDelayConfig struct {
+	Enabled     bool
+	Probability float64
+	MinDelay    int
+	MaxDelay    int
 }
 
 func getEnv(key, defaultValue string) string {
@@ -198,6 +206,34 @@ func Load() (*Config, error) {
 		return nil, err
 	}
 
+	cfg.SyncDelay.Enabled, err = getEnvBool(
+		"SYNC_DELAY_ENABLED", true,
+	)
+	if err != nil {
+		return nil, err
+	}
+
+	cfg.SyncDelay.Probability, err = getEnvFloat64(
+		"SYNC_DELAY_PROBABILITY", 0.5,
+	)
+	if err != nil {
+		return nil, err
+	}
+
+	cfg.SyncDelay.MinDelay, err = getEnvInt(
+		"SYNC_DELAY_MIN", 100,
+	)
+	if err != nil {
+		return nil, err
+	}
+
+	cfg.SyncDelay.MaxDelay, err = getEnvInt(
+		"SYNC_DELAY_MAX", 500,
+	)
+	if err != nil {
+		return nil, err
+	}
+
 	if err := cfg.Validate(); err != nil {
 		return nil, fmt.Errorf("validate config: %w", err)
 	}
@@ -246,6 +282,18 @@ func (c *Config) Validate() error {
 		return err
 	}
 
+	if err := validateProbability(
+		"sync_delay", c.SyncDelay.Probability,
+	); err != nil {
+		return err
+	}
+
+	if err := validateMinMaxDuration(
+		"sync_delay", c.SyncDelay.MinDelay, c.SyncDelay.MaxDelay,
+	); err != nil {
+		return err
+	}
+
 	return nil
 }
 
@@ -267,5 +315,30 @@ func validateWindow(name string, value int) error {
 			name,
 		)
 	}
+	return nil
+}
+
+func validateMinMaxDuration(name string, minDuration int, maxDuration int) error {
+	if minDuration < 0 {
+		return fmt.Errorf(
+			"%s Min Duration must be more than 0",
+			name,
+		)
+	}
+
+	if maxDuration < 0 {
+		return fmt.Errorf(
+			"%s Max Duration must be more than 0",
+			name,
+		)
+	}
+
+	if minDuration > maxDuration {
+		return fmt.Errorf(
+			"%s Min Duration cannot be more that Max Duration",
+			name,
+		)
+	}
+
 	return nil
 }
