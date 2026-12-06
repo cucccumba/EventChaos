@@ -14,6 +14,7 @@
 .vscode/
 
 # Test artifacts
+coverage
 coverage.out
 *.test
 
