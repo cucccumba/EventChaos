@@ -79,12 +79,20 @@ func run() error {
 	for _, transformer := range stats.Transformers {
 		fmt.Fprintf(
 			os.Stderr,
-			"%s: input=%d, output=%d, added=%d, removed=%d\n",
+			"%s: input=%d, output=%d, "+
+				"added=%d, removed=%d, "+
+				"buffered=%d, reordered=%d, delayed=%d, "+
+				"apply_errors=%d, flush_errors=%d\n",
 			transformer.Name,
 			transformer.InputEvents,
 			transformer.OutputEvents,
 			transformer.AddedEvents,
 			transformer.RemovedEvents,
+			transformer.BufferedEvents,
+			transformer.ReorderedEvents,
+			transformer.DelayedEvents,
+			transformer.ApplyErrors,
+			transformer.FlushErrors,
 		)
 	}
 

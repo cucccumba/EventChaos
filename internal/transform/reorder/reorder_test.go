@@ -174,3 +174,41 @@ func TestContextCancellation(t *testing.T) {
 	}
 	checkWindow(t, flush(t, tr), 0, 1)
 }
+
+func TestReorderedEventsMetrics(t *testing.T) {
+	tr := newTransformer(t, 5)
+
+	var out []event.Event
+
+	for i := 0; i < 18; i++ {
+		out = append(out, apply(t, tr, i)...)
+	}
+
+	out = append(out, flush(t, tr)...)
+
+	var expected uint64
+
+	for i, e := range out {
+		if e.ID != strconv.Itoa(i) {
+			expected++
+		}
+	}
+
+	got := tr.Metrics()
+
+	if got.ReorderedEvents != expected {
+		t.Errorf(
+			"ReorderedEvents = %d, want %d",
+			got.ReorderedEvents,
+			expected,
+		)
+	}
+
+	if got.BufferedEvents != 0 {
+		t.Error("buffer must be empty after Flush")
+	}
+
+	if got.AddedEvents != 0 || got.RemovedEvents != 0 {
+		t.Error("reorder must not add or remove events")
+	}
+}
