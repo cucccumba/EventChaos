@@ -36,6 +36,9 @@ func TestDuplicateAlways(t *testing.T) {
 	if len(result) != 2 {
 		t.Fatalf("expected 2 events, got %d", len(result))
 	}
+	if got := transformer.Metrics().AddedEvents; got != 1 {
+		t.Errorf("AddedEvents = %d, want 1", got)
+	}
 
 	if result[0].ID != result[1].ID {
 		t.Fatal("duplicated event must preserve ID")

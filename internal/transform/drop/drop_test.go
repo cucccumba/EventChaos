@@ -38,6 +38,9 @@ func TestUnitProbabilityDropsEvent(t *testing.T) {
 	if len(got) != 0 {
 		t.Fatalf("Apply returned %v, want no events", got)
 	}
+	if got := transformer.Metrics().RemovedEvents; got != 1 {
+		t.Errorf("RemovedEvents = %d, want 1", got)
+	}
 }
 
 func TestInvalidProbability(t *testing.T) {

@@ -1,6 +1,10 @@
 package engine
 
-import "time"
+import (
+	"time"
+
+	"github.com/cucccumba/eventchaos/internal/metrics"
+)
 
 type Stats struct {
 	InputEvents     uint64
@@ -10,11 +14,11 @@ type Stats struct {
 }
 
 type TransformerStats struct {
-	Name           string
-	InputEvents    uint64
-	OutputEvents   uint64
-	AddedEvents    uint64
-	RemovedEvents  uint64
-	BufferedEvents uint64
-	FailedEvents   uint64
+	Name         string
+	InputEvents  uint64
+	OutputEvents uint64
+	ApplyErrors  uint64
+	FlushErrors  uint64
+
+	metrics.TransformerMetrics
 }

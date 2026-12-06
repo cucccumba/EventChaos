@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/cucccumba/eventchaos/internal/event"
+	"github.com/cucccumba/eventchaos/internal/metrics"
 )
 
 type engineTestSource struct {
@@ -83,11 +84,16 @@ func TestEngineFailures(t *testing.T) {
 }
 
 func TestEngineStatistics(t *testing.T) {
+	var counters metrics.TransformerMetrics
 	source := &engineTestSource{ids: []string{"first", "second"}, end: io.EOF}
 	pipeline := NewPipeline(pipelineTestStage{
-		name:  "append",
-		apply: func(e event.Event) ([]event.Event, error) { return []event.Event{e}, nil },
-		flush: func() ([]event.Event, error) { return []event.Event{{ID: "last"}}, nil },
+		name:     "append",
+		counters: &counters,
+		apply:    func(e event.Event) ([]event.Event, error) { return []event.Event{e}, nil },
+		flush: func() ([]event.Event, error) {
+			counters.AddedEvents++
+			return []event.Event{{ID: "last"}}, nil
+		},
 	})
 	var published []string
 	var elapsed time.Duration
@@ -114,7 +120,7 @@ func TestEngineStatistics(t *testing.T) {
 	if stats.InputEvents != 2 || stats.PublishedEvents != 3 {
 		t.Errorf("got stats %+v, want 2 input and 3 published", stats)
 	}
-	want := []TransformerStats{{Name: "append", InputEvents: 2, OutputEvents: 3, AddedEvents: 1}}
+	want := []TransformerStats{{Name: "append", InputEvents: 2, OutputEvents: 3, TransformerMetrics: metrics.TransformerMetrics{AddedEvents: 1}}}
 	if !slices.Equal(stats.Transformers, want) {
 		t.Errorf("transformer stats %+v, want %+v", stats.Transformers, want)
 	}

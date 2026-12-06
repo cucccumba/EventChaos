@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/cucccumba/eventchaos/internal/event"
+	"github.com/cucccumba/eventchaos/internal/metrics"
 )
 
 func newTransformer(t *testing.T, window int) *Transformer {
@@ -88,7 +89,13 @@ func TestFlushAndRetainedResults(t *testing.T) {
 
 	apply(t, tr, 3)
 	apply(t, tr, 4)
+	if got := tr.Metrics().BufferedEvents; got != 2 {
+		t.Errorf("BufferedEvents before Flush = %d, want 2", got)
+	}
 	partial := flush(t, tr)
+	if got := tr.Metrics().BufferedEvents; got != 0 {
+		t.Errorf("BufferedEvents after Flush = %d, want 0", got)
+	}
 	checkWindow(t, partial, 3, 2)
 	partialSnapshot := slices.Clone(partial)
 	checkWindow(t, flush(t, tr), 5, 0)
@@ -105,15 +112,20 @@ func TestFlushAndRetainedResults(t *testing.T) {
 }
 
 func TestSeedReproducesOrder(t *testing.T) {
-	run := func() []event.Event {
+	run := func() ([]event.Event, metrics.TransformerMetrics) {
 		tr := newTransformer(t, 5)
 		var out []event.Event
 		for i := 0; i < 18; i++ {
 			out = append(out, apply(t, tr, i)...)
 		}
-		return append(out, flush(t, tr)...)
+		out = append(out, flush(t, tr)...)
+		return out, tr.Metrics()
 	}
-	first, second := run(), run()
+	first, firstMetrics := run()
+	second, secondMetrics := run()
+	if firstMetrics != secondMetrics {
+		t.Errorf("same seed produced different metrics: %+v and %+v", firstMetrics, secondMetrics)
+	}
 	if !slices.EqualFunc(first, second, event.Event.Equal) {
 		t.Fatalf("same seed produced different orders: %v and %v", first, second)
 	}
@@ -157,5 +169,8 @@ func TestContextCancellation(t *testing.T) {
 		t.Fatal("canceled Flush must not emit events")
 	}
 
+	if got := tr.Metrics(); got.RemovedEvents != 0 || got.BufferedEvents != 1 {
+		t.Errorf("metrics after cancellation = %+v, want 0 removed and 1 buffered", got)
+	}
 	checkWindow(t, flush(t, tr), 0, 1)
 }

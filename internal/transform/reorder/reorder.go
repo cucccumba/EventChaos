@@ -6,12 +6,14 @@ import (
 	"math/rand"
 
 	"github.com/cucccumba/eventchaos/internal/event"
+	"github.com/cucccumba/eventchaos/internal/metrics"
 )
 
 type Transformer struct {
-	window int
-	buffer []event.Event
-	rng    *rand.Rand
+	window          int
+	buffer          []event.Event
+	rng             *rand.Rand
+	reorderedEvents uint64
 }
 
 func New(window int, seed int64) (*Transformer, error) {
@@ -64,13 +66,35 @@ func (t *Transformer) drain() []event.Event {
 		return nil
 	}
 
+	positions := make([]int, len(t.buffer))
+
+	for i := range positions {
+		positions[i] = i
+	}
+
 	t.rng.Shuffle(len(t.buffer), func(i, j int) {
 		t.buffer[i], t.buffer[j] =
 			t.buffer[j], t.buffer[i]
+
+		positions[i], positions[j] =
+			positions[j], positions[i]
 	})
+
+	for index, originalPosition := range positions {
+		if index != originalPosition {
+			t.reorderedEvents++
+		}
+	}
 
 	events := t.buffer
 	t.buffer = nil
 
 	return events
+}
+
+func (t *Transformer) Metrics() metrics.TransformerMetrics {
+	return metrics.TransformerMetrics{
+		BufferedEvents:  uint64(len(t.buffer)),
+		ReorderedEvents: t.reorderedEvents,
+	}
 }

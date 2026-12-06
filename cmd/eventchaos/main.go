@@ -15,6 +15,7 @@ import (
 	"github.com/cucccumba/eventchaos/internal/source/jsonl"
 	"github.com/cucccumba/eventchaos/internal/transform/drop"
 	"github.com/cucccumba/eventchaos/internal/transform/duplicate"
+	"github.com/cucccumba/eventchaos/internal/transform/reorder"
 )
 
 func main() {
@@ -98,6 +99,7 @@ func buildTransformers(
 
 	duplicateSeed := rng.Int63()
 	dropSeed := rng.Int63()
+	reorderSeed := rng.Int63()
 
 	var transformers []engine.Transformer
 
@@ -120,6 +122,18 @@ func buildTransformers(
 			dropSeed,
 		)
 
+		if err != nil {
+			return nil, err
+		}
+
+		transformers = append(transformers, transformer)
+	}
+
+	if cfg.Reorder.Enabled {
+		transformer, err := reorder.New(
+			cfg.Reorder.Window,
+			reorderSeed,
+		)
 		if err != nil {
 			return nil, err
 		}

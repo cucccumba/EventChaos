@@ -7,11 +7,13 @@ import (
 	"math/rand"
 
 	"github.com/cucccumba/eventchaos/internal/event"
+	"github.com/cucccumba/eventchaos/internal/metrics"
 )
 
 type Transformer struct {
-	probability float64
-	rng         *rand.Rand
+	probability   float64
+	rng           *rand.Rand
+	removedEvents uint64
 }
 
 func (t *Transformer) Name() string {
@@ -42,6 +44,7 @@ func (t *Transformer) Apply(
 	}
 
 	if t.rng.Float64() < t.probability {
+		t.removedEvents++
 		return nil, nil
 	}
 
@@ -52,4 +55,10 @@ func (t *Transformer) Flush(
 	ctx context.Context,
 ) ([]event.Event, error) {
 	return nil, ctx.Err()
+}
+
+func (t *Transformer) Metrics() metrics.TransformerMetrics {
+	return metrics.TransformerMetrics{
+		RemovedEvents: t.removedEvents,
+	}
 }
