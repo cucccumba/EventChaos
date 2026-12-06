@@ -4,6 +4,7 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestLoad(t *testing.T) {
@@ -29,7 +30,7 @@ func TestLoad(t *testing.T) {
 		Duplicate:    DuplicateConfig{Enabled: true, Probability: 0.2},
 		Drop:         DropConfig{Enabled: true, Probability: 0.05},
 		Reorder:      ReorderConfig{Enabled: true, Window: 5},
-		SyncDelay:    SyncDelayConfig{Enabled: true, Probability: 0.5, MinDelay: 100, MaxDelay: 500},
+		SyncDelay:    SyncDelayConfig{Enabled: true, Probability: 0.5, MinDelay: 100 * time.Millisecond, MaxDelay: 500 * time.Millisecond},
 	}
 	checkConfig := func(t *testing.T, want Config) {
 		t.Helper()
@@ -60,7 +61,7 @@ func TestLoad(t *testing.T) {
 		t.Setenv("EVENTCHAOS_SYNC_DELAY_ENABLED", "false")
 		t.Setenv("EVENTCHAOS_SYNC_DELAY_PROBABILITY", "0.25")
 		t.Setenv("EVENTCHAOS_SYNC_DELAY_MIN", "0")
-		t.Setenv("EVENTCHAOS_SYNC_DELAY_MAX", "50")
+		t.Setenv("EVENTCHAOS_SYNC_DELAY_MAX", "50ms")
 		if err := os.WriteFile(".env", []byte("EVENTCHAOS_SOURCE_PATH=input.jsonl\nEVENTCHAOS_SEED=10\n"), 0600); err != nil {
 			t.Fatal(err)
 		}
@@ -71,7 +72,7 @@ func TestLoad(t *testing.T) {
 			Sink:         SinkConfig{Type: "stdout"},
 			Duplicate:    DuplicateConfig{Probability: 1},
 			Reorder:      ReorderConfig{Enabled: false, Window: 2},
-			SyncDelay:    SyncDelayConfig{Enabled: false, Probability: 0.25, MinDelay: 0, MaxDelay: 50},
+			SyncDelay:    SyncDelayConfig{Enabled: false, Probability: 0.25, MinDelay: 0, MaxDelay: 50 * time.Millisecond},
 		})
 	})
 
@@ -84,11 +85,11 @@ func TestLoad(t *testing.T) {
 		{"SYNC_DELAY_ENABLED", "invalid", "invalid EVENTCHAOS_SYNC_DELAY_ENABLED"},
 		{"SYNC_DELAY_PROBABILITY", "invalid", "invalid EVENTCHAOS_SYNC_DELAY_PROBABILITY"},
 		{"SYNC_DELAY_PROBABILITY", "1.01", "sync_delay probability must be between 0 and 1"},
-		{"SYNC_DELAY_MIN", "1.5", "invalid EVENTCHAOS_SYNC_DELAY_MIN"},
-		{"SYNC_DELAY_MAX", "1.5", "invalid EVENTCHAOS_SYNC_DELAY_MAX"},
-		{"SYNC_DELAY_MIN", "-1", "sync_delay Min Duration must"},
-		{"SYNC_DELAY_MAX", "-1", "sync_delay Max Duration must"},
-		{"SYNC_DELAY_MIN", "501", "sync_delay Min Duration cannot"},
+		{"SYNC_DELAY_MIN", "1.5", "missing unit in duration"},
+		{"SYNC_DELAY_MAX", "1.5", "missing unit in duration"},
+		{"SYNC_DELAY_MIN", "-1ms", "sync_delay Min Duration must"},
+		{"SYNC_DELAY_MAX", "-1ms", "sync_delay Max Duration must"},
+		{"SYNC_DELAY_MIN", "501ms", "sync_delay Min Duration cannot"},
 		{"REORDER_WINDOW", "1.5", "invalid EVENTCHAOS_REORDER_WINDOW"},
 		{"REORDER_WINDOW", "0", "reorder window must be at least 2"},
 		{"REORDER_WINDOW", "-1", "reorder window must be at least 2"},

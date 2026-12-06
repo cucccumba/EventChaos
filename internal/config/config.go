@@ -6,6 +6,7 @@ import (
 	"math"
 	"os"
 	"strconv"
+	"time"
 )
 
 const envPrefix = "EVENTCHAOS_"
@@ -50,8 +51,8 @@ type ReorderConfig struct {
 type SyncDelayConfig struct {
 	Enabled     bool
 	Probability float64
-	MinDelay    int
-	MaxDelay    int
+	MinDelay    time.Duration
+	MaxDelay    time.Duration
 }
 
 func getEnv(key, defaultValue string) string {
@@ -220,16 +221,16 @@ func Load() (*Config, error) {
 		return nil, err
 	}
 
-	cfg.SyncDelay.MinDelay, err = getEnvInt(
-		"SYNC_DELAY_MIN", 100,
-	)
+	cfg.SyncDelay.MinDelay, err = time.ParseDuration(getEnv(
+		"SYNC_DELAY_MIN", "100ms",
+	))
 	if err != nil {
 		return nil, err
 	}
 
-	cfg.SyncDelay.MaxDelay, err = getEnvInt(
-		"SYNC_DELAY_MAX", 500,
-	)
+	cfg.SyncDelay.MaxDelay, err = time.ParseDuration(getEnv(
+		"SYNC_DELAY_MAX", "500ms",
+	))
 	if err != nil {
 		return nil, err
 	}
@@ -318,7 +319,7 @@ func validateWindow(name string, value int) error {
 	return nil
 }
 
-func validateMinMaxDuration(name string, minDuration int, maxDuration int) error {
+func validateMinMaxDuration(name string, minDuration time.Duration, maxDuration time.Duration) error {
 	if minDuration < 0 {
 		return fmt.Errorf(
 			"%s Min Duration must be more than 0",
