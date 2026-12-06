@@ -23,6 +23,9 @@ EventChaos is currently in early development (v0.1.0-alpha.1).
 - Deterministic, seed-based execution
 - Probabilistic event duplication
 - Probabilistic event dropping
+- Window-based event reordering
+- Probabilistic synchronous event delays
+- Per-transformer execution statistics
 - JSONL event source
 - Standard output sink
 - Environment-based configuration
@@ -31,9 +34,9 @@ EventChaos is currently in early development (v0.1.0-alpha.1).
 
 ## Roadmap
 
-- Event reordering
-- Configurable event delays
+- Configurable async event delays
 - Kafka integration
+- WebSocket integration
 - YAML scenario configuration
 - Declarative assertions
 - Machine-readable execution reports
