@@ -11,6 +11,7 @@ func TestLoad(t *testing.T) {
 	for _, key := range []string{
 		"SCENARIO_NAME", "SEED", "SOURCE_TYPE", "SOURCE_PATH", "SOURCE_MAX_EVENT_SIZE",
 		"SINK_TYPE", "DUPLICATE_ENABLED", "DUPLICATE_PROBABILITY", "DROP_ENABLED", "DROP_PROBABILITY",
+		"REORDER_ENABLED", "REORDER_WINDOW",
 	} {
 		key = "EVENTCHAOS_" + key
 		t.Setenv(key, "") // Restore the original environment when the test finishes.
@@ -26,6 +27,7 @@ func TestLoad(t *testing.T) {
 		Sink:         SinkConfig{Type: "stdout"},
 		Duplicate:    DuplicateConfig{Enabled: true, Probability: 0.2},
 		Drop:         DropConfig{Enabled: true, Probability: 0.05},
+		Reorder:      ReorderConfig{Enabled: true, Window: 5},
 	}
 	checkConfig := func(t *testing.T, want Config) {
 		t.Helper()
@@ -51,6 +53,8 @@ func TestLoad(t *testing.T) {
 		t.Setenv("EVENTCHAOS_DUPLICATE_PROBABILITY", "1")
 		t.Setenv("EVENTCHAOS_DROP_ENABLED", "false")
 		t.Setenv("EVENTCHAOS_DROP_PROBABILITY", "0")
+		t.Setenv("EVENTCHAOS_REORDER_ENABLED", "false")
+		t.Setenv("EVENTCHAOS_REORDER_WINDOW", "2")
 		if err := os.WriteFile(".env", []byte("EVENTCHAOS_SOURCE_PATH=input.jsonl\nEVENTCHAOS_SEED=10\n"), 0600); err != nil {
 			t.Fatal(err)
 		}
@@ -60,6 +64,7 @@ func TestLoad(t *testing.T) {
 			Source:       SourceConfig{Type: "jsonl", Path: "input.jsonl", MaxEventSize: 1024},
 			Sink:         SinkConfig{Type: "stdout"},
 			Duplicate:    DuplicateConfig{Probability: 1},
+			Reorder:      ReorderConfig{Enabled: false, Window: 2},
 		})
 	})
 
@@ -68,6 +73,10 @@ func TestLoad(t *testing.T) {
 		{"SOURCE_MAX_EVENT_SIZE", "1.5", "invalid EVENTCHAOS_SOURCE_MAX_EVENT_SIZE"},
 		{"DUPLICATE_ENABLED", "invalid", "invalid EVENTCHAOS_DUPLICATE_ENABLED"},
 		{"DROP_ENABLED", "invalid", "invalid EVENTCHAOS_DROP_ENABLED"},
+		{"REORDER_ENABLED", "invalid", "invalid EVENTCHAOS_REORDER_ENABLED"},
+		{"REORDER_WINDOW", "1.5", "invalid EVENTCHAOS_REORDER_WINDOW"},
+		{"REORDER_WINDOW", "0", "reorder window must be at least 2"},
+		{"REORDER_WINDOW", "-1", "reorder window must be at least 2"},
 		{"DUPLICATE_PROBABILITY", "invalid", "invalid EVENTCHAOS_DUPLICATE_PROBABILITY"},
 		{"DROP_PROBABILITY", "invalid", "invalid EVENTCHAOS_DROP_PROBABILITY"},
 		{"SOURCE_TYPE", "unknown", "unsupported source type"},

@@ -48,12 +48,24 @@ func (p *Pipeline) processFrom(
 		return emit(e)
 	}
 
-	events, err := p.transformers[index].Apply(ctx, e)
-	p.stats[index].InputEvents++
-	p.stats[index].OutputEvents += uint64(len(events))
+	transformer := p.transformers[index]
+	stats := &p.stats[index]
+
+	stats.InputEvents++
+
+	events, err := transformer.Apply(ctx, e)
 	if err != nil {
-		return fmt.Errorf("transformer %d: %w", index, err)
+		stats.ApplyErrors++
+
+		return fmt.Errorf(
+			"transformer %d (%s): %w",
+			index,
+			transformer.Name(),
+			err,
+		)
 	}
+
+	stats.OutputEvents += uint64(len(events))
 
 	for _, next := range events {
 		if err := p.processFrom(
@@ -76,17 +88,21 @@ func (p *Pipeline) Flush(
 		}
 
 		events, err := transformer.Flush(ctx)
-		p.stats[index].OutputEvents += uint64(len(events))
+
 		if err != nil {
+			p.stats[index].FlushErrors++
+
 			return fmt.Errorf(
-				"flush transformer %d: %w", index, err,
+				"flush transformer %d (%s): %w",
+				index,
+				transformer.Name(),
+				err,
 			)
 		}
 
+		p.stats[index].OutputEvents += uint64(len(events))
 		for _, e := range events {
-			if err := p.processFrom(
-				ctx, index+1, e, emit,
-			); err != nil {
+			if err := p.processFrom(ctx, index+1, e, emit); err != nil {
 				return err
 			}
 		}
@@ -98,17 +114,9 @@ func (p *Pipeline) Flush(
 func (p *Pipeline) Stats() []TransformerStats {
 	result := slices.Clone(p.stats)
 
-	for i := range result {
-		input := result[i].InputEvents
-		output := result[i].OutputEvents
-
-		if output > input {
-			result[i].AddedEvents = output - input
-		}
-
-		if input > output {
-			result[i].RemovedEvents = input - output
-		}
+	for i, transformer := range p.transformers {
+		result[i].TransformerMetrics =
+			transformer.Metrics()
 	}
 
 	return result

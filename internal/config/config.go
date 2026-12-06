@@ -18,6 +18,7 @@ type Config struct {
 	Sink      SinkConfig
 	Duplicate DuplicateConfig
 	Drop      DropConfig
+	Reorder   ReorderConfig
 }
 
 type SourceConfig struct {
@@ -38,6 +39,11 @@ type DuplicateConfig struct {
 type DropConfig struct {
 	Enabled     bool
 	Probability float64
+}
+
+type ReorderConfig struct {
+	Enabled bool
+	Window  int
 }
 
 func getEnv(key, defaultValue string) string {
@@ -178,6 +184,20 @@ func Load() (*Config, error) {
 		return nil, err
 	}
 
+	cfg.Reorder.Enabled, err = getEnvBool(
+		"REORDER_ENABLED", true,
+	)
+	if err != nil {
+		return nil, err
+	}
+
+	cfg.Reorder.Window, err = getEnvInt(
+		"REORDER_WINDOW", 5,
+	)
+	if err != nil {
+		return nil, err
+	}
+
 	if err := cfg.Validate(); err != nil {
 		return nil, fmt.Errorf("validate config: %w", err)
 	}
@@ -222,6 +242,10 @@ func (c *Config) Validate() error {
 		return err
 	}
 
+	if err := validateWindow("reorder", c.Reorder.Window); err != nil {
+		return err
+	}
+
 	return nil
 }
 
@@ -233,5 +257,15 @@ func validateProbability(name string, value float64) error {
 		)
 	}
 
+	return nil
+}
+
+func validateWindow(name string, value int) error {
+	if value < 2 {
+		return fmt.Errorf(
+			"%s window must be at least 2",
+			name,
+		)
+	}
 	return nil
 }

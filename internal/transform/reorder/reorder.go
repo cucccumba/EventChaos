@@ -1,0 +1,100 @@
+package reorder
+
+import (
+	"context"
+	"fmt"
+	"math/rand"
+
+	"github.com/cucccumba/eventchaos/internal/event"
+	"github.com/cucccumba/eventchaos/internal/metrics"
+)
+
+type Transformer struct {
+	window          int
+	buffer          []event.Event
+	rng             *rand.Rand
+	reorderedEvents uint64
+}
+
+func New(window int, seed int64) (*Transformer, error) {
+	if window < 2 {
+		return nil, fmt.Errorf(
+			"reorder window must be at least 2",
+		)
+	}
+
+	return &Transformer{
+		window: window,
+		buffer: make([]event.Event, 0, window),
+		rng:    rand.New(rand.NewSource(seed)),
+	}, nil
+}
+
+func (t *Transformer) Name() string {
+	return "reorder"
+}
+
+func (t *Transformer) Apply(
+	ctx context.Context,
+	e event.Event,
+) ([]event.Event, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+
+	t.buffer = append(t.buffer, e)
+
+	if len(t.buffer) < t.window {
+		return nil, nil
+	}
+
+	return t.drain(), nil
+}
+
+func (t *Transformer) Flush(
+	ctx context.Context,
+) ([]event.Event, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+
+	return t.drain(), nil
+}
+
+func (t *Transformer) drain() []event.Event {
+	if len(t.buffer) == 0 {
+		return nil
+	}
+
+	positions := make([]int, len(t.buffer))
+
+	for i := range positions {
+		positions[i] = i
+	}
+
+	t.rng.Shuffle(len(t.buffer), func(i, j int) {
+		t.buffer[i], t.buffer[j] =
+			t.buffer[j], t.buffer[i]
+
+		positions[i], positions[j] =
+			positions[j], positions[i]
+	})
+
+	for index, originalPosition := range positions {
+		if index != originalPosition {
+			t.reorderedEvents++
+		}
+	}
+
+	events := t.buffer
+	t.buffer = nil
+
+	return events
+}
+
+func (t *Transformer) Metrics() metrics.TransformerMetrics {
+	return metrics.TransformerMetrics{
+		BufferedEvents:  uint64(len(t.buffer)),
+		ReorderedEvents: t.reorderedEvents,
+	}
+}

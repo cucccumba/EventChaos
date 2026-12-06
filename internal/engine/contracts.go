@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"github.com/cucccumba/eventchaos/internal/event"
+	"github.com/cucccumba/eventchaos/internal/metrics"
 )
 
 type Source interface {
@@ -21,6 +22,8 @@ type Transformer interface {
 	Flush(
 		ctx context.Context,
 	) ([]event.Event, error)
+
+	Metrics() metrics.TransformerMetrics
 }
 
 type Sink interface {

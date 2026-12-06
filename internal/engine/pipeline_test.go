@@ -7,15 +7,24 @@ import (
 	"testing"
 
 	"github.com/cucccumba/eventchaos/internal/event"
+	"github.com/cucccumba/eventchaos/internal/metrics"
 )
 
 type pipelineTestStage struct {
-	name  string
-	apply func(event.Event) ([]event.Event, error)
-	flush func() ([]event.Event, error)
+	name     string
+	counters *metrics.TransformerMetrics
+	apply    func(event.Event) ([]event.Event, error)
+	flush    func() ([]event.Event, error)
 }
 
 func (s pipelineTestStage) Name() string { return s.name }
+
+func (s pipelineTestStage) Metrics() metrics.TransformerMetrics {
+	if s.counters == nil {
+		return metrics.TransformerMetrics{}
+	}
+	return *s.counters
+}
 
 func (s pipelineTestStage) Apply(_ context.Context, e event.Event) ([]event.Event, error) {
 	return s.apply(e)
@@ -51,12 +60,15 @@ func TestEmptyPipeline(t *testing.T) {
 }
 
 func TestPipelineProcessAndStats(t *testing.T) {
+	var expand, filter metrics.TransformerMetrics
 	p := NewPipeline(
-		pipelineTestStage{name: "expand", apply: func(e event.Event) ([]event.Event, error) {
+		pipelineTestStage{name: "expand", counters: &expand, apply: func(e event.Event) ([]event.Event, error) {
+			expand.AddedEvents += 2
 			return []event.Event{e, {ID: "skip"}, {ID: e.ID + "-copy"}}, nil
 		}},
-		pipelineTestStage{name: "filter", apply: func(e event.Event) ([]event.Event, error) {
+		pipelineTestStage{name: "filter", counters: &filter, apply: func(e event.Event) ([]event.Event, error) {
 			if e.ID == "skip" {
+				filter.RemovedEvents++
 				return nil, nil
 			}
 			return []event.Event{e}, nil
@@ -76,8 +88,8 @@ func TestPipelineProcessAndStats(t *testing.T) {
 		t.Errorf("emitted %v, want %v", ids, want)
 	}
 	want := []TransformerStats{
-		{Name: "expand", InputEvents: 2, OutputEvents: 6, AddedEvents: 4},
-		{Name: "filter", InputEvents: 6, OutputEvents: 4, RemovedEvents: 2},
+		{Name: "expand", InputEvents: 2, OutputEvents: 6, TransformerMetrics: metrics.TransformerMetrics{AddedEvents: 4}},
+		{Name: "filter", InputEvents: 6, OutputEvents: 4, TransformerMetrics: metrics.TransformerMetrics{RemovedEvents: 2}},
 	}
 	stats := p.Stats()
 	if !slices.Equal(stats, want) {
@@ -91,16 +103,22 @@ func TestPipelineProcessAndStats(t *testing.T) {
 
 func TestPipelineFlushThroughDownstreamStages(t *testing.T) {
 	var buffered []event.Event
+	var source, buffer metrics.TransformerMetrics
 	p := NewPipeline(
-		pipelineTestStage{name: "source", flush: func() ([]event.Event, error) {
+		pipelineTestStage{name: "source", counters: &source, flush: func() ([]event.Event, error) {
+			source.AddedEvents += 2
 			return []event.Event{{ID: "a"}, {ID: "b"}}, nil
 		}},
-		pipelineTestStage{name: "buffer", apply: func(e event.Event) ([]event.Event, error) {
+		pipelineTestStage{name: "buffer", counters: &buffer, apply: func(e event.Event) ([]event.Event, error) {
 			e.ID += "-buffered"
 			buffered = append(buffered, e)
+			buffer.BufferedEvents++
 			return nil, nil
 		}, flush: func() ([]event.Event, error) {
-			return buffered, nil
+			out := buffered
+			buffered = nil
+			buffer.BufferedEvents = 0
+			return out, nil
 		}},
 	)
 	var ids []string
@@ -114,7 +132,7 @@ func TestPipelineFlushThroughDownstreamStages(t *testing.T) {
 		t.Errorf("emitted %v, want %v", ids, want)
 	}
 	want := []TransformerStats{
-		{Name: "source", OutputEvents: 2, AddedEvents: 2},
+		{Name: "source", OutputEvents: 2, TransformerMetrics: metrics.TransformerMetrics{AddedEvents: 2}},
 		{Name: "buffer", InputEvents: 2, OutputEvents: 2},
 	}
 	if got := p.Stats(); !slices.Equal(got, want) {
@@ -160,6 +178,17 @@ func TestPipelineErrors(t *testing.T) {
 				}
 				if !errors.Is(err, wantErr) {
 					t.Errorf("got error %v, want %v", err, wantErr)
+				}
+				var wantApply, wantFlush uint64
+				if cause == "transformer" {
+					if operation == "process" {
+						wantApply = 1
+					} else {
+						wantFlush = 1
+					}
+				}
+				if got := p.Stats()[0]; got.ApplyErrors != wantApply || got.FlushErrors != wantFlush {
+					t.Errorf("ApplyErrors, FlushErrors = %d, %d; want %d, %d", got.ApplyErrors, got.FlushErrors, wantApply, wantFlush)
 				}
 				wantCalls := 0
 				if cause == "emit" {
