@@ -1,0 +1,129 @@
+package reorder
+
+import (
+	"context"
+	"slices"
+	"strconv"
+	"testing"
+	"time"
+
+	"github.com/cucccumba/eventchaos/internal/event"
+)
+
+func newTransformer(t *testing.T, window int) *Transformer {
+	t.Helper()
+	tr, err := New(window, 42)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return tr
+}
+
+func apply(t *testing.T, tr *Transformer, i int) []event.Event {
+	t.Helper()
+	out, err := tr.Apply(context.Background(), testEvent(i))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
+func flush(t *testing.T, tr *Transformer) []event.Event {
+	t.Helper()
+	out, err := tr.Flush(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
+func testEvent(i int) event.Event {
+	id := strconv.Itoa(i)
+	return event.Event{
+		ID: id, Key: []byte("key-" + id), Payload: []byte("payload-" + id),
+		Headers: map[string][]byte{"index": []byte(id)}, Timestamp: time.Unix(int64(i), 0),
+	}
+}
+
+func checkWindow(t *testing.T, got []event.Event, first, size int) {
+	t.Helper()
+	if len(got) != size {
+		t.Fatalf("window starting at %d: got %d events, want %d", first, len(got), size)
+	}
+	for i := first; i < first+size; i++ {
+		if !slices.ContainsFunc(got, testEvent(i).Equal) {
+			t.Fatalf("window starting at %d missing event %d: %v", first, i, got)
+		}
+	}
+}
+
+func TestWindowBoundaries(t *testing.T) {
+	for _, window := range []int{-1, 0, 1} {
+		if _, err := New(window, 42); err == nil {
+			t.Errorf("New(%d, 42) succeeded", window)
+		}
+	}
+	for _, window := range []int{2, 5} {
+		tr := newTransformer(t, window)
+		for i := 0; i < 3*window; i++ {
+			got := apply(t, tr, i)
+			if (i+1)%window == 0 {
+				checkWindow(t, got, i+1-window, window)
+			} else if len(got) != 0 {
+				t.Fatalf("window %d emitted early at event %d: %v", window, i, got)
+			}
+		}
+		checkWindow(t, flush(t, tr), 3*window, 0)
+	}
+}
+
+func TestFlushAndRetainedResults(t *testing.T) {
+	tr := newTransformer(t, 3)
+	checkWindow(t, flush(t, tr), 0, 0)
+	apply(t, tr, 0)
+	apply(t, tr, 1)
+	full := apply(t, tr, 2)
+	fullSnapshot := slices.Clone(full)
+
+	apply(t, tr, 3)
+	apply(t, tr, 4)
+	partial := flush(t, tr)
+	checkWindow(t, partial, 3, 2)
+	partialSnapshot := slices.Clone(partial)
+	checkWindow(t, flush(t, tr), 5, 0)
+
+	apply(t, tr, 5)
+	apply(t, tr, 6)
+	checkWindow(t, apply(t, tr, 7), 5, 3)
+	if !slices.EqualFunc(full, fullSnapshot, event.Event.Equal) {
+		t.Fatalf("Apply result changed from %v to %v", fullSnapshot, full)
+	}
+	if !slices.EqualFunc(partial, partialSnapshot, event.Event.Equal) {
+		t.Fatalf("Flush result changed from %v to %v", partialSnapshot, partial)
+	}
+}
+
+func TestSeedReproducesOrder(t *testing.T) {
+	run := func() []event.Event {
+		tr := newTransformer(t, 5)
+		var out []event.Event
+		for i := 0; i < 18; i++ {
+			out = append(out, apply(t, tr, i)...)
+		}
+		return append(out, flush(t, tr)...)
+	}
+	first, second := run(), run()
+	if !slices.EqualFunc(first, second, event.Event.Equal) {
+		t.Fatalf("same seed produced different orders: %v and %v", first, second)
+	}
+	ordered := true
+	for i, e := range first {
+		if e.ID != strconv.Itoa(i) {
+			ordered = false
+			break
+		}
+	}
+	if ordered {
+		t.Fatal("expected the fixed seed to reorder the input")
+	}
+}
