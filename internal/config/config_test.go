@@ -4,6 +4,7 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestLoad(t *testing.T) {
@@ -12,6 +13,7 @@ func TestLoad(t *testing.T) {
 		"SCENARIO_NAME", "SEED", "SOURCE_TYPE", "SOURCE_PATH", "SOURCE_MAX_EVENT_SIZE",
 		"SINK_TYPE", "DUPLICATE_ENABLED", "DUPLICATE_PROBABILITY", "DROP_ENABLED", "DROP_PROBABILITY",
 		"REORDER_ENABLED", "REORDER_WINDOW",
+		"SYNC_DELAY_ENABLED", "SYNC_DELAY_PROBABILITY", "SYNC_DELAY_MIN", "SYNC_DELAY_MAX",
 	} {
 		key = "EVENTCHAOS_" + key
 		t.Setenv(key, "") // Restore the original environment when the test finishes.
@@ -28,6 +30,7 @@ func TestLoad(t *testing.T) {
 		Duplicate:    DuplicateConfig{Enabled: true, Probability: 0.2},
 		Drop:         DropConfig{Enabled: true, Probability: 0.05},
 		Reorder:      ReorderConfig{Enabled: true, Window: 5},
+		SyncDelay:    SyncDelayConfig{Enabled: true, Probability: 0.5, MinDelay: 100 * time.Millisecond, MaxDelay: 500 * time.Millisecond},
 	}
 	checkConfig := func(t *testing.T, want Config) {
 		t.Helper()
@@ -55,6 +58,10 @@ func TestLoad(t *testing.T) {
 		t.Setenv("EVENTCHAOS_DROP_PROBABILITY", "0")
 		t.Setenv("EVENTCHAOS_REORDER_ENABLED", "false")
 		t.Setenv("EVENTCHAOS_REORDER_WINDOW", "2")
+		t.Setenv("EVENTCHAOS_SYNC_DELAY_ENABLED", "false")
+		t.Setenv("EVENTCHAOS_SYNC_DELAY_PROBABILITY", "0.25")
+		t.Setenv("EVENTCHAOS_SYNC_DELAY_MIN", "0")
+		t.Setenv("EVENTCHAOS_SYNC_DELAY_MAX", "50ms")
 		if err := os.WriteFile(".env", []byte("EVENTCHAOS_SOURCE_PATH=input.jsonl\nEVENTCHAOS_SEED=10\n"), 0600); err != nil {
 			t.Fatal(err)
 		}
@@ -65,6 +72,7 @@ func TestLoad(t *testing.T) {
 			Sink:         SinkConfig{Type: "stdout"},
 			Duplicate:    DuplicateConfig{Probability: 1},
 			Reorder:      ReorderConfig{Enabled: false, Window: 2},
+			SyncDelay:    SyncDelayConfig{Enabled: false, Probability: 0.25, MinDelay: 0, MaxDelay: 50 * time.Millisecond},
 		})
 	})
 
@@ -74,6 +82,14 @@ func TestLoad(t *testing.T) {
 		{"DUPLICATE_ENABLED", "invalid", "invalid EVENTCHAOS_DUPLICATE_ENABLED"},
 		{"DROP_ENABLED", "invalid", "invalid EVENTCHAOS_DROP_ENABLED"},
 		{"REORDER_ENABLED", "invalid", "invalid EVENTCHAOS_REORDER_ENABLED"},
+		{"SYNC_DELAY_ENABLED", "invalid", "invalid EVENTCHAOS_SYNC_DELAY_ENABLED"},
+		{"SYNC_DELAY_PROBABILITY", "invalid", "invalid EVENTCHAOS_SYNC_DELAY_PROBABILITY"},
+		{"SYNC_DELAY_PROBABILITY", "1.01", "sync_delay probability must be between 0 and 1"},
+		{"SYNC_DELAY_MIN", "1.5", "missing unit in duration"},
+		{"SYNC_DELAY_MAX", "1.5", "missing unit in duration"},
+		{"SYNC_DELAY_MIN", "-1ms", "sync_delay minimum duration must not be negative"},
+		{"SYNC_DELAY_MAX", "-1ms", "sync_delay maximum duration must not be negative"},
+		{"SYNC_DELAY_MIN", "501ms", "sync_delay Min Duration cannot"},
 		{"REORDER_WINDOW", "1.5", "invalid EVENTCHAOS_REORDER_WINDOW"},
 		{"REORDER_WINDOW", "0", "reorder window must be at least 2"},
 		{"REORDER_WINDOW", "-1", "reorder window must be at least 2"},

@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/signal"
 	"syscall"
+	"time"
 
 	"github.com/cucccumba/eventchaos/internal/config"
 	"github.com/cucccumba/eventchaos/internal/engine"
@@ -16,6 +17,7 @@ import (
 	"github.com/cucccumba/eventchaos/internal/transform/drop"
 	"github.com/cucccumba/eventchaos/internal/transform/duplicate"
 	"github.com/cucccumba/eventchaos/internal/transform/reorder"
+	"github.com/cucccumba/eventchaos/internal/transform/sync_delay"
 )
 
 func main() {
@@ -108,6 +110,7 @@ func buildTransformers(
 	duplicateSeed := rng.Int63()
 	dropSeed := rng.Int63()
 	reorderSeed := rng.Int63()
+	syncDelaySeed := rng.Int63()
 
 	var transformers []engine.Transformer
 
@@ -142,6 +145,19 @@ func buildTransformers(
 			cfg.Reorder.Window,
 			reorderSeed,
 		)
+		if err != nil {
+			return nil, err
+		}
+
+		transformers = append(transformers, transformer)
+	}
+
+	if cfg.SyncDelay.Enabled {
+		transformer, err := sync_delay.New(
+			cfg.SyncDelay.Probability,
+			time.Duration(cfg.SyncDelay.MinDelay),
+			time.Duration(cfg.SyncDelay.MaxDelay),
+			syncDelaySeed)
 		if err != nil {
 			return nil, err
 		}

@@ -6,6 +6,7 @@ import (
 	"math"
 	"os"
 	"strconv"
+	"time"
 )
 
 const envPrefix = "EVENTCHAOS_"
@@ -19,6 +20,7 @@ type Config struct {
 	Duplicate DuplicateConfig
 	Drop      DropConfig
 	Reorder   ReorderConfig
+	SyncDelay SyncDelayConfig
 }
 
 type SourceConfig struct {
@@ -44,6 +46,13 @@ type DropConfig struct {
 type ReorderConfig struct {
 	Enabled bool
 	Window  int
+}
+
+type SyncDelayConfig struct {
+	Enabled     bool
+	Probability float64
+	MinDelay    time.Duration
+	MaxDelay    time.Duration
 }
 
 func getEnv(key, defaultValue string) string {
@@ -115,6 +124,25 @@ func getEnvBool(key string, defaultValue bool) (bool, error) {
 	result, err := strconv.ParseBool(value)
 	if err != nil {
 		return false, fmt.Errorf(
+			"invalid %s%s: %w", envPrefix, key, err,
+		)
+	}
+
+	return result, nil
+}
+
+func getEnvDuration(
+	key string,
+	defaultValue time.Duration,
+) (time.Duration, error) {
+	value, exists := os.LookupEnv(envPrefix + key)
+	if !exists {
+		return defaultValue, nil
+	}
+
+	result, err := time.ParseDuration(value)
+	if err != nil {
+		return 0, fmt.Errorf(
 			"invalid %s%s: %w", envPrefix, key, err,
 		)
 	}
@@ -198,6 +226,34 @@ func Load() (*Config, error) {
 		return nil, err
 	}
 
+	cfg.SyncDelay.Enabled, err = getEnvBool(
+		"SYNC_DELAY_ENABLED", true,
+	)
+	if err != nil {
+		return nil, err
+	}
+
+	cfg.SyncDelay.Probability, err = getEnvFloat64(
+		"SYNC_DELAY_PROBABILITY", 0.5,
+	)
+	if err != nil {
+		return nil, err
+	}
+
+	cfg.SyncDelay.MinDelay, err = getEnvDuration(
+		"SYNC_DELAY_MIN", 100*time.Millisecond,
+	)
+	if err != nil {
+		return nil, err
+	}
+
+	cfg.SyncDelay.MaxDelay, err = getEnvDuration(
+		"SYNC_DELAY_MAX", 500*time.Millisecond,
+	)
+	if err != nil {
+		return nil, err
+	}
+
 	if err := cfg.Validate(); err != nil {
 		return nil, fmt.Errorf("validate config: %w", err)
 	}
@@ -246,6 +302,18 @@ func (c *Config) Validate() error {
 		return err
 	}
 
+	if err := validateProbability(
+		"sync_delay", c.SyncDelay.Probability,
+	); err != nil {
+		return err
+	}
+
+	if err := validateMinMaxDuration(
+		"sync_delay", c.SyncDelay.MinDelay, c.SyncDelay.MaxDelay,
+	); err != nil {
+		return err
+	}
+
 	return nil
 }
 
@@ -267,5 +335,30 @@ func validateWindow(name string, value int) error {
 			name,
 		)
 	}
+	return nil
+}
+
+func validateMinMaxDuration(name string, minDuration time.Duration, maxDuration time.Duration) error {
+	if minDuration < 0 {
+		return fmt.Errorf(
+			"%s minimum duration must not be negative",
+			name,
+		)
+	}
+
+	if maxDuration < 0 {
+		return fmt.Errorf(
+			"%s maximum duration must not be negative",
+			name,
+		)
+	}
+
+	if minDuration > maxDuration {
+		return fmt.Errorf(
+			"%s Min Duration cannot be more than Max Duration",
+			name,
+		)
+	}
+
 	return nil
 }
