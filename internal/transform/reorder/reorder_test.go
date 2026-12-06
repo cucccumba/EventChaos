@@ -2,6 +2,7 @@ package reorder
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"strconv"
 	"testing"
@@ -126,4 +127,35 @@ func TestSeedReproducesOrder(t *testing.T) {
 	if ordered {
 		t.Fatal("expected the fixed seed to reorder the input")
 	}
+}
+
+func TestContextCancellation(t *testing.T) {
+	tr := newTransformer(t, 3)
+
+	apply(t, tr, 0)
+
+	ctx, cancel := context.WithCancel(
+		context.Background(),
+	)
+	cancel()
+
+	out, err := tr.Apply(ctx, testEvent(1))
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("expected context.Canceled, got %v", err)
+	}
+
+	if len(out) != 0 {
+		t.Fatal("canceled Apply must not emit events")
+	}
+
+	out, err = tr.Flush(ctx)
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("expected context.Canceled, got %v", err)
+	}
+
+	if len(out) != 0 {
+		t.Fatal("canceled Flush must not emit events")
+	}
+
+	checkWindow(t, flush(t, tr), 0, 1)
 }
