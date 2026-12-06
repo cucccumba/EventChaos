@@ -10,9 +10,11 @@ type Stats struct {
 }
 
 type TransformerStats struct {
-	Name          string
-	InputEvents   uint64
-	OutputEvents  uint64
-	AddedEvents   uint64
-	RemovedEvents uint64
+	Name           string
+	InputEvents    uint64
+	OutputEvents   uint64
+	AddedEvents    uint64
+	RemovedEvents  uint64
+	BufferedEvents uint64
+	FailedEvents   uint64
 }
