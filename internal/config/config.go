@@ -131,6 +131,25 @@ func getEnvBool(key string, defaultValue bool) (bool, error) {
 	return result, nil
 }
 
+func getEnvDuration(
+	key string,
+	defaultValue time.Duration,
+) (time.Duration, error) {
+	value, exists := os.LookupEnv(envPrefix + key)
+	if !exists {
+		return defaultValue, nil
+	}
+
+	result, err := time.ParseDuration(value)
+	if err != nil {
+		return 0, fmt.Errorf(
+			"invalid %s%s: %w", envPrefix, key, err,
+		)
+	}
+
+	return result, nil
+}
+
 func Load() (*Config, error) {
 	if err := loadDotEnv(".env"); err != nil {
 		if !errors.Is(err, os.ErrNotExist) {
@@ -221,16 +240,16 @@ func Load() (*Config, error) {
 		return nil, err
 	}
 
-	cfg.SyncDelay.MinDelay, err = time.ParseDuration(getEnv(
-		"SYNC_DELAY_MIN", "100ms",
-	))
+	cfg.SyncDelay.MinDelay, err = getEnvDuration(
+		"SYNC_DELAY_MIN", 100*time.Millisecond,
+	)
 	if err != nil {
 		return nil, err
 	}
 
-	cfg.SyncDelay.MaxDelay, err = time.ParseDuration(getEnv(
-		"SYNC_DELAY_MAX", "500ms",
-	))
+	cfg.SyncDelay.MaxDelay, err = getEnvDuration(
+		"SYNC_DELAY_MAX", 500*time.Millisecond,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -322,21 +341,21 @@ func validateWindow(name string, value int) error {
 func validateMinMaxDuration(name string, minDuration time.Duration, maxDuration time.Duration) error {
 	if minDuration < 0 {
 		return fmt.Errorf(
-			"%s Min Duration must be more than 0",
+			"%s minimum duration must not be negative",
 			name,
 		)
 	}
 
 	if maxDuration < 0 {
 		return fmt.Errorf(
-			"%s Max Duration must be more than 0",
+			"%s maximum duration must not be negative",
 			name,
 		)
 	}
 
 	if minDuration > maxDuration {
 		return fmt.Errorf(
-			"%s Min Duration cannot be more that Max Duration",
+			"%s Min Duration cannot be more than Max Duration",
 			name,
 		)
 	}
