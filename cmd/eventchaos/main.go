@@ -1,0 +1,119 @@
+package main
+
+import (
+	"context"
+	"fmt"
+	"log"
+	"math/rand"
+	"os"
+	"os/signal"
+	"syscall"
+
+	"github.com/cucccumba/eventchaos/internal/config"
+	"github.com/cucccumba/eventchaos/internal/engine"
+	"github.com/cucccumba/eventchaos/internal/sink/stdout"
+	"github.com/cucccumba/eventchaos/internal/source/jsonl"
+	"github.com/cucccumba/eventchaos/internal/transform/drop"
+	"github.com/cucccumba/eventchaos/internal/transform/duplicate"
+)
+
+func main() {
+	if err := run(); err != nil {
+		log.Print(err)
+		os.Exit(1)
+	}
+}
+
+func run() error {
+	cfg, err := config.Load()
+	if err != nil {
+		return err
+	}
+
+	ctx, stop := signal.NotifyContext(
+		context.Background(),
+		os.Interrupt,
+		syscall.SIGTERM,
+	)
+	defer stop()
+
+	file, err := os.Open(cfg.Source.Path)
+	if err != nil {
+		return fmt.Errorf("open source: %w", err)
+	}
+	defer file.Close()
+
+	source := jsonl.New(
+		file,
+		cfg.Source.MaxEventSize,
+	)
+
+	sink := stdout.New(os.Stdout)
+
+	transformers, err := buildTransformers(cfg)
+	if err != nil {
+		return err
+	}
+
+	pipeline := engine.NewPipeline(transformers...)
+
+	runner := engine.New(source, pipeline, sink)
+
+	stats, err := runner.Run(ctx)
+
+	fmt.Fprintf(
+		os.Stderr,
+		"Scenario: %s\n"+
+			"Seed: %d\n"+
+			"Input: %d\n"+
+			"Published: %d\n"+
+			"Duration: %s\n",
+		cfg.ScenarioName,
+		cfg.Seed,
+		stats.InputEvents,
+		stats.PublishedEvents,
+		stats.Duration,
+	)
+
+	return err
+}
+
+func buildTransformers(
+	cfg *config.Config,
+) ([]engine.Transformer, error) {
+
+	rng := rand.New(rand.NewSource(cfg.Seed))
+
+	duplicateSeed := rng.Int63()
+	dropSeed := rng.Int63()
+
+	var transformers []engine.Transformer
+
+	if cfg.Duplicate.Enabled {
+		transformer, err := duplicate.New(
+			cfg.Duplicate.Probability,
+			duplicateSeed,
+		)
+
+		if err != nil {
+			return nil, err
+		}
+
+		transformers = append(transformers, transformer)
+	}
+
+	if cfg.Drop.Enabled {
+		transformer, err := drop.New(
+			cfg.Drop.Probability,
+			dropSeed,
+		)
+
+		if err != nil {
+			return nil, err
+		}
+
+		transformers = append(transformers, transformer)
+	}
+
+	return transformers, nil
+}

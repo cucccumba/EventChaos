@@ -1,0 +1,21 @@
+# Environment
+.env
+.env.*
+!.env.example
+
+# Binaries
+/eventchaos
+/eventchaos.exe
+/bin/
+/dist/
+
+# IDE
+.idea/
+.vscode/
+
+# Test artifacts
+coverage.out
+*.test
+
+# AI
+agents.md

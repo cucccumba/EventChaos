@@ -1,0 +1,237 @@
+package config
+
+import (
+	"errors"
+	"fmt"
+	"math"
+	"os"
+	"strconv"
+)
+
+const envPrefix = "EVENTCHAOS_"
+
+type Config struct {
+	ScenarioName string
+	Seed         int64
+
+	Source    SourceConfig
+	Sink      SinkConfig
+	Duplicate DuplicateConfig
+	Drop      DropConfig
+}
+
+type SourceConfig struct {
+	Type         string
+	Path         string
+	MaxEventSize int
+}
+
+type SinkConfig struct {
+	Type string
+}
+
+type DuplicateConfig struct {
+	Enabled     bool
+	Probability float64
+}
+
+type DropConfig struct {
+	Enabled     bool
+	Probability float64
+}
+
+func getEnv(key, defaultValue string) string {
+	value, exists := os.LookupEnv(envPrefix + key)
+	if !exists {
+		return defaultValue
+	}
+
+	return value
+}
+
+func getEnvInt(key string, defaultValue int) (int, error) {
+	value, exists := os.LookupEnv(envPrefix + key)
+	if !exists {
+		return defaultValue, nil
+	}
+
+	result, err := strconv.Atoi(value)
+	if err != nil {
+		return 0, fmt.Errorf(
+			"invalid %s%s: %w", envPrefix, key, err,
+		)
+	}
+
+	return result, nil
+}
+
+func getEnvInt64(key string, defaultValue int64) (int64, error) {
+	value, exists := os.LookupEnv(envPrefix + key)
+	if !exists {
+		return defaultValue, nil
+	}
+
+	result, err := strconv.ParseInt(value, 10, 64)
+	if err != nil {
+		return 0, fmt.Errorf(
+			"invalid %s%s: %w", envPrefix, key, err,
+		)
+	}
+
+	return result, nil
+}
+
+func getEnvFloat64(
+	key string,
+	defaultValue float64,
+) (float64, error) {
+	value, exists := os.LookupEnv(envPrefix + key)
+	if !exists {
+		return defaultValue, nil
+	}
+
+	result, err := strconv.ParseFloat(value, 64)
+	if err != nil {
+		return 0, fmt.Errorf(
+			"invalid %s%s: %w", envPrefix, key, err,
+		)
+	}
+
+	return result, nil
+}
+
+func getEnvBool(key string, defaultValue bool) (bool, error) {
+	value, exists := os.LookupEnv(envPrefix + key)
+	if !exists {
+		return defaultValue, nil
+	}
+
+	result, err := strconv.ParseBool(value)
+	if err != nil {
+		return false, fmt.Errorf(
+			"invalid %s%s: %w", envPrefix, key, err,
+		)
+	}
+
+	return result, nil
+}
+
+func Load() (*Config, error) {
+	if err := loadDotEnv(".env"); err != nil {
+		if !errors.Is(err, os.ErrNotExist) {
+			return nil, fmt.Errorf("load .env: %w", err)
+		}
+	}
+
+	cfg := &Config{
+		ScenarioName: getEnv("SCENARIO_NAME", "default"),
+
+		Source: SourceConfig{
+			Type: getEnv("SOURCE_TYPE", "jsonl"),
+			Path: getEnv("SOURCE_PATH", "examples/events.jsonl"),
+		},
+
+		Sink: SinkConfig{
+			Type: getEnv("SINK_TYPE", "stdout"),
+		},
+	}
+
+	var err error
+
+	cfg.Seed, err = getEnvInt64("SEED", 42)
+	if err != nil {
+		return nil, err
+	}
+
+	cfg.Source.MaxEventSize, err = getEnvInt(
+		"SOURCE_MAX_EVENT_SIZE", 16*1024*1024,
+	)
+	if err != nil {
+		return nil, err
+	}
+
+	cfg.Duplicate.Enabled, err = getEnvBool(
+		"DUPLICATE_ENABLED", true,
+	)
+	if err != nil {
+		return nil, err
+	}
+
+	cfg.Duplicate.Probability, err = getEnvFloat64(
+		"DUPLICATE_PROBABILITY", 0.2,
+	)
+	if err != nil {
+		return nil, err
+	}
+
+	cfg.Drop.Enabled, err = getEnvBool(
+		"DROP_ENABLED", true,
+	)
+	if err != nil {
+		return nil, err
+	}
+
+	cfg.Drop.Probability, err = getEnvFloat64(
+		"DROP_PROBABILITY", 0.05,
+	)
+	if err != nil {
+		return nil, err
+	}
+
+	if err := cfg.Validate(); err != nil {
+		return nil, fmt.Errorf("validate config: %w", err)
+	}
+
+	return cfg, nil
+}
+
+func (c *Config) Validate() error {
+	if c.Source.Type != "jsonl" {
+		return fmt.Errorf(
+			"unsupported source type: %s",
+			c.Source.Type,
+		)
+	}
+
+	if c.Source.Path == "" {
+		return errors.New("source path is required")
+	}
+
+	if c.Source.MaxEventSize <= 0 {
+		return errors.New(
+			"source max event size must be positive",
+		)
+	}
+
+	if c.Sink.Type != "stdout" {
+		return fmt.Errorf(
+			"unsupported sink type: %s",
+			c.Sink.Type,
+		)
+	}
+
+	if err := validateProbability(
+		"duplicate", c.Duplicate.Probability,
+	); err != nil {
+		return err
+	}
+
+	if err := validateProbability(
+		"drop", c.Drop.Probability,
+	); err != nil {
+		return err
+	}
+
+	return nil
+}
+
+func validateProbability(name string, value float64) error {
+	if math.IsNaN(value) || value < 0 || value > 1 {
+		return fmt.Errorf(
+			"%s probability must be between 0 and 1",
+			name,
+		)
+	}
+
+	return nil
+}

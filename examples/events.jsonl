@@ -1,0 +1,5 @@
+{"id":1,"type":"ORDER_CREATED","orderId":101}
+{"id":2,"type":"ORDER_PAID","orderId":101}
+{"id":3,"type":"ORDER_SHIPPED","orderId":101}
+{"id":4,"type":"ORDER_CREATED","orderId":102}
+{"id":5,"type":"ORDER_CANCELLED","orderId":102}

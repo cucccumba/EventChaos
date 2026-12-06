@@ -1,0 +1,34 @@
+repos:
+  - repo: builtin
+    hooks:
+      - id: trailing-whitespace
+      - id: end-of-file-fixer
+      - id: check-yaml
+      - id: check-json
+      - id: check-merge-conflict
+      - id: check-case-conflict
+      - id: detect-private-key
+      - id: check-added-large-files
+        args: ["--maxkb=1024"]
+
+  - repo: local
+    hooks:
+      - id: gofmt
+        name: Go formatting
+        entry: gofmt -w
+        language: system
+        types: [go]
+
+      - id: go-vet
+        name: Go static analysis
+        entry: go vet ./...
+        language: system
+        pass_filenames: false
+        files: '(\.go$|(^|/)go\.(mod|sum)$)'
+
+      - id: go-test
+        name: Go tests
+        entry: go test ./...
+        language: system
+        pass_filenames: false
+        files: '(\.go$|(^|/)go\.(mod|sum)$)'
