@@ -5,9 +5,14 @@ import (
 	"errors"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/cucccumba/eventchaos/internal/event"
 	"github.com/cucccumba/eventchaos/internal/metrics"
+	"github.com/cucccumba/eventchaos/internal/transform/drop"
+	"github.com/cucccumba/eventchaos/internal/transform/duplicate"
+	"github.com/cucccumba/eventchaos/internal/transform/reorder"
+	"github.com/cucccumba/eventchaos/internal/transform/sync_delay"
 )
 
 type pipelineTestStage struct {
@@ -199,5 +204,55 @@ func TestPipelineErrors(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+func TestPipelineDropReorderDuplicateAndDelay(t *testing.T) {
+	filter, err := drop.New(0.5, 1) // This seed drops the fourth input.
+	if err != nil {
+		t.Fatal(err)
+	}
+	window, err := reorder.New(2, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	copies, err := duplicate.New(1, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	delay, err := sync_delay.New(1, time.Nanosecond, time.Nanosecond, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := NewPipeline(filter, window, copies, delay)
+	var ids []string
+	emit := func(e event.Event) error {
+		ids = append(ids, e.ID)
+		return nil
+	}
+	for i, id := range []string{"a", "b", "c", "d"} {
+		if err := p.Process(t.Context(), event.Event{ID: id}, emit); err != nil {
+			t.Fatal(err)
+		}
+		if want := []int{0, 4, 4, 4}[i]; len(ids) != want {
+			t.Fatalf("after processing %q, got %d emissions, want %d", id, len(ids), want)
+		}
+	}
+	slices.Sort(ids)
+	if want := []string{"a", "a", "b", "b"}; !slices.Equal(ids, want) {
+		t.Fatalf("full window emitted %v, want %v", ids, want)
+	}
+	ids = nil
+	if err := p.Flush(t.Context(), emit); err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"c", "c"}; !slices.Equal(ids, want) {
+		t.Errorf("partial window emitted %v, want %v", ids, want)
+	}
+	if got := filter.Metrics().RemovedEvents; got != 1 {
+		t.Errorf("dropped %d events, want 1", got)
+	}
+	if got := delay.Metrics().DelayedEvents; got != 6 {
+		t.Errorf("delayed %d events, want 6", got)
 	}
 }
