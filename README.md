@@ -5,7 +5,7 @@
 [![Go Version](https://img.shields.io/github/go-mod/go-version/cucccumba/eventchaos?logo=go)](https://go.dev/)
 [![Go Report Card](https://goreportcard.com/badge/github.com/cucccumba/eventchaos)](https://goreportcard.com/report/github.com/cucccumba/eventchaos)
 [![License](https://img.shields.io/github/license/cucccumba/eventchaos)](LICENSE)
-[![Release](https://img.shields.io/github/v/release/cucccumba/eventchaos?include_prereleases)](https://github.com/cucccumba/eventchaos/releases)
+[![Release](https://img.shields.io/github/v/release/cucccumba/eventchaos?include_prereleases&sort=semver&logo=github)](https://github.com/cucccumba/eventchaos/releases)
 [![prek](https://img.shields.io/badge/prek-enabled-brightgreen)](https://github.com/j178/prek)
 
 **Deterministic chaos testing toolkit for event-driven systems.**
@@ -87,8 +87,6 @@ go run ./cmd/eventchaos > output.jsonl
 ```
 
 Execution statistics are written separately to standard error.
-
-See the [Quick Start guide](docs/quick-start.md) for detailed instructions.
 
 ## Documentation
 
