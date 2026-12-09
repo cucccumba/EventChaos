@@ -17,16 +17,22 @@ type Source struct {
 
 func New(
 	ctx context.Context,
-	url string,
-	maxMessageSize int64,
+	options Options,
 ) (*Source, error) {
-	if maxMessageSize <= 0 {
-		return nil, fmt.Errorf(
-			"maximum message size must be positive",
-		)
+	if err := options.Validate(); err != nil {
+		return nil, err
 	}
 
-	conn, _, err := ws.Dial(ctx, url, nil)
+	conn, _, err := ws.Dial(
+		ctx,
+		options.URL,
+		&ws.DialOptions{
+			HTTPHeader: options.Headers.Clone(),
+			HTTPClient: transport.NewHTTPClient(
+				options.TLSConfig,
+			),
+		},
+	)
 	if err != nil {
 		return nil, fmt.Errorf(
 			"dial websocket: %w",
@@ -34,7 +40,7 @@ func New(
 		)
 	}
 
-	conn.SetReadLimit(maxMessageSize)
+	conn.SetReadLimit(options.MaxMessageSize)
 
 	return &Source{
 		conn: conn,
