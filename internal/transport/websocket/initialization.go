@@ -1,0 +1,197 @@
+package websocket
+
+import (
+	"context"
+	"fmt"
+	"time"
+
+	ws "github.com/coder/websocket"
+
+	"github.com/cucccumba/eventchaos/internal/event"
+)
+
+type InitializationStep struct {
+	Message         InitialMessage
+	Matcher         ResponseMatcher
+	ResponseTimeout time.Duration
+}
+
+func (s InitializationStep) Validate() error {
+	if err := s.Message.Validate(); err != nil {
+		return err
+	}
+
+	if s.Matcher == nil {
+		return nil
+	}
+
+	if s.ResponseTimeout <= 0 {
+		return fmt.Errorf(
+			"response timeout must be positive",
+		)
+	}
+
+	return s.Matcher.Validate()
+}
+
+type InitializationOptions struct {
+	Steps            []InitializationStep
+	MaxPendingEvents int
+	MaxPendingBytes  int64
+}
+
+func (o InitializationOptions) Validate() error {
+	for i, step := range o.Steps {
+		if err := step.Validate(); err != nil {
+			return fmt.Errorf(
+				"initialization step %d: %w",
+				i, err,
+			)
+		}
+
+		if step.Matcher != nil {
+			if o.MaxPendingEvents <= 0 {
+				return fmt.Errorf(
+					"maximum pending events must be positive",
+				)
+			}
+
+			if o.MaxPendingBytes <= 0 {
+				return fmt.Errorf(
+					"maximum pending bytes must be positive",
+				)
+			}
+		}
+	}
+
+	return nil
+}
+
+type pendingBuffer struct {
+	events    []event.Event
+	bytes     int64
+	maxEvents int
+	maxBytes  int64
+}
+
+func (b *pendingBuffer) Add(
+	messageType ws.MessageType,
+	payload []byte,
+) error {
+	if len(b.events) >= b.maxEvents {
+		return fmt.Errorf("pending event count limit exceeded")
+	}
+
+	size := int64(len(payload))
+
+	if size > b.maxBytes-b.bytes {
+		return fmt.Errorf("pending payload size limit exceeded")
+	}
+
+	ev, err := ToEvent(messageType, payload)
+	if err != nil {
+		return err
+	}
+
+	b.events = append(b.events, ev)
+	b.bytes += size
+
+	return nil
+}
+
+func Initialize(
+	ctx context.Context,
+	conn *ws.Conn,
+	options InitializationOptions,
+) ([]event.Event, error) {
+	if err := options.Validate(); err != nil {
+		return nil, err
+	}
+
+	buffer := pendingBuffer{
+		maxEvents: options.MaxPendingEvents,
+		maxBytes:  options.MaxPendingBytes,
+	}
+
+	for i, step := range options.Steps {
+		if err := conn.Write(
+			ctx,
+			step.Message.Type,
+			step.Message.Payload,
+		); err != nil {
+			return nil, fmt.Errorf(
+				"initialization step %d: send message: %w",
+				i, err,
+			)
+		}
+
+		if step.Matcher == nil {
+			continue
+		}
+
+		responseCtx, cancel := context.WithTimeout(
+			ctx,
+			step.ResponseTimeout,
+		)
+
+		err := awaitResponse(
+			responseCtx,
+			conn,
+			step.Matcher,
+			&buffer,
+		)
+
+		cancel()
+
+		if err != nil {
+			return nil, fmt.Errorf(
+				"initialization step %d: %w",
+				i, err,
+			)
+		}
+	}
+
+	return buffer.events, nil
+}
+
+func awaitResponse(
+	ctx context.Context,
+	conn *ws.Conn,
+	matcher ResponseMatcher,
+	buffer *pendingBuffer,
+) error {
+	for {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+
+		messageType, payload, err := conn.Read(ctx)
+		if err != nil {
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
+
+			return fmt.Errorf("read response: %w", err)
+		}
+
+		matched, err := matcher.Match(
+			messageType,
+			payload,
+		)
+
+		if err != nil {
+			return fmt.Errorf("match response: %w", err)
+		}
+
+		if matched {
+			return nil
+		}
+
+		if err := buffer.Add(
+			messageType,
+			payload,
+		); err != nil {
+			return err
+		}
+	}
+}

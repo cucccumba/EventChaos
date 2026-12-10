@@ -12,7 +12,8 @@ import (
 )
 
 type Source struct {
-	conn *ws.Conn
+	conn    *ws.Conn
+	pending []event.Event
 }
 
 func New(
@@ -42,8 +43,23 @@ func New(
 
 	conn.SetReadLimit(options.MaxMessageSize)
 
+	pending, err := transport.Initialize(
+		ctx,
+		conn,
+		options.Initialization,
+	)
+
+	if err != nil {
+		_ = conn.CloseNow()
+		return nil, fmt.Errorf(
+			"initialize websocket connection: %w",
+			err,
+		)
+	}
+
 	return &Source{
-		conn: conn,
+		conn:    conn,
+		pending: pending,
 	}, nil
 }
 
@@ -52,6 +68,19 @@ func (s *Source) Next(
 ) (event.Event, error) {
 	if err := ctx.Err(); err != nil {
 		return event.Event{}, err
+	}
+
+	if len(s.pending) > 0 {
+		ev := s.pending[0]
+
+		s.pending[0] = event.Event{}
+		s.pending = s.pending[1:]
+
+		if len(s.pending) == 0 {
+			s.pending = nil
+		}
+
+		return ev, nil
 	}
 
 	messageType, payload, err := s.conn.Read(ctx)

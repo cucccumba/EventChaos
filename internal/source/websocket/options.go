@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+
+	transport "github.com/cucccumba/eventchaos/internal/transport/websocket"
 )
 
 type Options struct {
@@ -12,6 +14,7 @@ type Options struct {
 	MaxMessageSize int64
 	Headers        http.Header
 	TLSConfig      *tls.Config
+	Initialization transport.InitializationOptions
 }
 
 func (o Options) Validate() error {
@@ -32,5 +35,11 @@ func (o Options) Validate() error {
 		return fmt.Errorf("maximum message size must be positive")
 	}
 
-	return nil
+	if parsed.Scheme == "ws" && o.TLSConfig != nil {
+		return fmt.Errorf(
+			"TLS configuration requires wss scheme",
+		)
+	}
+
+	return o.Initialization.Validate()
 }

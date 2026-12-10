@@ -366,3 +366,113 @@ func TestSourceMutualTLSMissingCertificate(t *testing.T) {
 		t.Fatal("New accepted a connection without a required client certificate")
 	}
 }
+
+func TestSourceInitializationPreservesPendingEvents(t *testing.T) {
+	server := httptest.NewServer(
+		http.HandlerFunc(func(
+			w http.ResponseWriter,
+			r *http.Request,
+		) {
+			conn, err := ws.Accept(w, r, nil)
+			if err != nil {
+				t.Errorf("accept websocket: %v", err)
+				return
+			}
+			defer conn.CloseNow()
+
+			ctx, cancel := context.WithTimeout(
+				context.Background(),
+				5*time.Second,
+			)
+			defer cancel()
+
+			messageType, payload, err := conn.Read(ctx)
+			if err != nil {
+				t.Errorf("read subscription: %v", err)
+				return
+			}
+
+			if messageType != ws.MessageText ||
+				string(payload) != "subscribe" {
+				t.Error("unexpected subscription message")
+				return
+			}
+
+			for _, message := range []string{
+				"event-1",
+				"event-2",
+				"ack",
+				"event-3",
+			} {
+				if err := conn.Write(
+					ctx,
+					ws.MessageText,
+					[]byte(message),
+				); err != nil {
+					t.Errorf("write message: %v", err)
+					return
+				}
+			}
+
+			_ = conn.Close(ws.StatusNormalClosure, "")
+		}),
+	)
+	defer server.Close()
+
+	ctx, cancel := context.WithTimeout(
+		t.Context(),
+		5*time.Second,
+	)
+	defer cancel()
+
+	source, err := New(ctx, Options{
+		URL:            "ws" + strings.TrimPrefix(server.URL, "http"),
+		MaxMessageSize: 1024,
+
+		Initialization: transport.InitializationOptions{
+			MaxPendingEvents: 10,
+			MaxPendingBytes:  1024,
+
+			Steps: []transport.InitializationStep{
+				{
+					Message: transport.InitialMessage{
+						Type:    ws.MessageText,
+						Payload: []byte("subscribe"),
+					},
+					Matcher: transport.ExactMatcher{
+						Expected: []byte("ack"),
+					},
+					ResponseTimeout: time.Second,
+				},
+			},
+		},
+	})
+
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer source.conn.CloseNow()
+
+	for _, want := range []string{
+		"event-1",
+		"event-2",
+		"event-3",
+	} {
+		got, err := source.Next(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if string(got.Payload) != want {
+			t.Fatalf(
+				"payload = %s, want %s",
+				got.Payload,
+				want,
+			)
+		}
+	}
+
+	if _, err := source.Next(ctx); !errors.Is(err, io.EOF) {
+		t.Fatalf("expected EOF, got %v", err)
+	}
+}
