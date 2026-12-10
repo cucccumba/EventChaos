@@ -8,10 +8,12 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"errors"
+	"fmt"
 	"io"
 	"math/big"
 	"net/http"
 	"net/http/httptest"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -474,5 +476,269 @@ func TestSourceInitializationPreservesPendingEvents(t *testing.T) {
 
 	if _, err := source.Next(ctx); !errors.Is(err, io.EOF) {
 		t.Fatalf("expected EOF, got %v", err)
+	}
+}
+
+func TestInitialMessageValidate(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		kind    ws.MessageType
+		payload string
+		valid   bool
+	}{
+		{"UTF-8 text", ws.MessageText, "héllo", true},
+		{"invalid UTF-8 text", ws.MessageText, "\xff", false},
+		{"arbitrary binary", ws.MessageBinary, "\xff", true},
+		{"unsupported type", 0, "hello", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			msg := transport.InitialMessage{Type: tc.kind, Payload: []byte(tc.payload)}
+			if err := msg.Validate(); (err == nil) != tc.valid {
+				t.Fatalf("Validate() = %v, want valid = %t", err, tc.valid)
+			}
+		})
+	}
+}
+
+func checkMatch(t *testing.T, matcher transport.ResponseMatcher, kind ws.MessageType, payload string, want bool) {
+	t.Helper()
+	got, err := matcher.Match(kind, []byte(payload))
+	if err != nil || got != want {
+		t.Fatalf("Match(%q) = %t, %v; want %t, nil", payload, got, err, want)
+	}
+}
+
+func TestExactMatcher(t *testing.T) {
+	m := transport.ExactMatcher{Expected: []byte("ack")}
+	checkMatch(t, m, ws.MessageText, "ack", true)
+	checkMatch(t, m, ws.MessageBinary, "ack", true)
+	checkMatch(t, m, ws.MessageText, "acknowledged", false)
+}
+
+func TestContainsMatcher(t *testing.T) {
+	m := transport.ContainsMatcher{Expected: []byte("ack")}
+	checkMatch(t, m, ws.MessageBinary, "server acknowledged", true)
+	checkMatch(t, m, ws.MessageText, "server ready", false)
+}
+
+func TestRegexMatcher(t *testing.T) {
+	m := transport.RegexMatcher{Pattern: regexp.MustCompile("^ack-[0-9]+$")}
+	checkMatch(t, m, ws.MessageText, "ack-123", true)
+	checkMatch(t, m, ws.MessageText, "ack-x", false)
+	checkMatch(t, m, ws.MessageBinary, "ack-123", false)
+}
+
+func TestJSONMatcher(t *testing.T) {
+	m := transport.JSONMatcher{MatchConditions: []transport.JSONCondition{
+		{Path: "sub.id", Expected: []byte("42")},
+		{Path: "ready", Expected: []byte("true")},
+	}}
+	const ack = `{"sub":{"id":42},"ready":true}`
+	checkMatch(t, m, ws.MessageText, ack, true)
+	checkMatch(t, m, ws.MessageBinary, ack, false)
+	checkMatch(t, m, ws.MessageText, `{"sub":{"id":"42"},"ready":true}`, false)
+	checkMatch(t, m, ws.MessageText, `{"sub":{"id":42},"ready":false}`, false)
+	checkMatch(t, m, ws.MessageText, `{"sub":{},"ready":true}`, false)
+	checkMatch(t, m, ws.MessageText, "invalid JSON", false)
+}
+
+func TestJSONMatcherRejection(t *testing.T) {
+	m := transport.JSONMatcher{
+		MatchConditions:  []transport.JSONCondition{{Path: "type", Expected: []byte(`"reply"`)}},
+		RejectConditions: []transport.JSONCondition{{Path: "status", Expected: []byte(`"denied"`)}},
+	}
+	checkMatch(t, m, ws.MessageText, `{"type":"reply","status":"ok"}`, true)
+	if matched, err := m.Match(ws.MessageText, []byte(`{"type":"reply","status":"denied"}`)); matched || err == nil {
+		t.Fatalf("rejected reply: matched = %t, error = %v", matched, err)
+	}
+}
+
+func initializationOptions() transport.InitializationOptions {
+	return transport.InitializationOptions{
+		Steps: []transport.InitializationStep{{
+			Message:         transport.InitialMessage{Type: ws.MessageText, Payload: []byte("subscribe")},
+			Matcher:         transport.ExactMatcher{Expected: []byte("ack")},
+			ResponseTimeout: time.Second,
+		}},
+		MaxPendingEvents: 2, MaxPendingBytes: 32,
+	}
+}
+
+func TestInitializationValidation(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		invalidate func(*transport.InitializationOptions)
+	}{
+		{"message type", func(o *transport.InitializationOptions) { o.Steps[0].Message.Type = 0 }},
+		{"timeout", func(o *transport.InitializationOptions) { o.Steps[0].ResponseTimeout = 0 }},
+		{"event limit", func(o *transport.InitializationOptions) { o.MaxPendingEvents = 0 }},
+		{"byte limit", func(o *transport.InitializationOptions) { o.MaxPendingBytes = -1 }},
+		{"empty substring", func(o *transport.InitializationOptions) { o.Steps[0].Matcher = transport.ContainsMatcher{} }},
+		{"nil regex", func(o *transport.InitializationOptions) { o.Steps[0].Matcher = transport.RegexMatcher{} }},
+		{"missing JSON conditions", func(o *transport.InitializationOptions) { o.Steps[0].Matcher = transport.JSONMatcher{} }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			opts := initializationOptions()
+			tc.invalidate(&opts)
+			if err := opts.Validate(); err == nil {
+				t.Fatal("Validate accepted invalid options")
+			}
+		})
+	}
+}
+
+func TestInitializationMultipleSteps(t *testing.T) {
+	ctx, source, peer := newTestSource(t, 1024)
+	opts := initializationOptions()
+	second := transport.InitialMessage{Type: ws.MessageBinary, Payload: []byte("start")}
+	opts.Steps = append(opts.Steps, transport.InitializationStep{Message: second})
+	done := make(chan error, 1)
+	go func() {
+		_, err := transport.Initialize(ctx, source.conn, opts)
+		done <- err
+	}()
+	kind, payload, err := peer.Read(ctx)
+	if err != nil || kind != ws.MessageText || string(payload) != "subscribe" {
+		t.Fatalf("first request = %v %q, %v", kind, payload, err)
+	}
+	read := make(chan error, 1)
+	go func() {
+		kind, payload, err := peer.Read(ctx)
+		if err == nil && (kind != second.Type || !bytes.Equal(payload, second.Payload)) {
+			err = fmt.Errorf("unexpected second request: %v %q", kind, payload)
+		}
+		read <- err
+	}()
+	select {
+	case err := <-read:
+		t.Fatalf("second read completed before ACK: %v", err)
+	case <-time.After(20 * time.Millisecond):
+	}
+	if err := peer.Write(ctx, ws.MessageText, []byte("ack")); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-read; err != nil {
+		t.Fatal(err)
+	}
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestInitializationWithoutMatcher(t *testing.T) {
+	ctx, source, peer := newTestSource(t, 1024)
+	msg := transport.InitialMessage{Type: ws.MessageBinary, Payload: []byte{0xff}}
+	opts := transport.InitializationOptions{Steps: []transport.InitializationStep{{Message: msg}}}
+	pending, err := transport.Initialize(ctx, source.conn, opts)
+	if err != nil || len(pending) != 0 {
+		t.Fatalf("Initialize() = %v, %v", pending, err)
+	}
+	kind, payload, err := peer.Read(ctx)
+	if err != nil || kind != msg.Type || !bytes.Equal(payload, msg.Payload) {
+		t.Fatalf("request = %v %x, %v", kind, payload, err)
+	}
+}
+
+func TestInitializationTimeout(t *testing.T) {
+	ctx, source, _ := newTestSource(t, 1024)
+	opts := initializationOptions()
+	opts.Steps[0].ResponseTimeout = 20 * time.Millisecond
+	_, err := transport.Initialize(ctx, source.conn, opts)
+	if !errors.Is(err, context.DeadlineExceeded) || ctx.Err() != nil {
+		t.Fatalf("Initialize() error = %v, parent context error = %v", err, ctx.Err())
+	}
+}
+
+func TestInitializationCancellation(t *testing.T) {
+	ctx, source, peer := newTestSource(t, 1024)
+	initCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	done := make(chan error, 1)
+	go func() {
+		_, err := transport.Initialize(initCtx, source.conn, initializationOptions())
+		done <- err
+	}()
+	if _, _, err := peer.Read(ctx); err != nil {
+		t.Fatal(err)
+	}
+	cancel()
+	if err := <-done; !errors.Is(err, context.Canceled) {
+		t.Fatalf("Initialize() error = %v, want context.Canceled", err)
+	}
+}
+
+func checkPendingLimit(t *testing.T, opts transport.InitializationOptions, wantError string) {
+	t.Helper()
+	ctx, source, peer := newTestSource(t, 1024)
+	for _, payload := range []string{"ab", "cd", "ack"} {
+		if err := peer.Write(ctx, ws.MessageText, []byte(payload)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	pending, err := transport.Initialize(ctx, source.conn, opts)
+	if wantError == "" {
+		if err != nil || len(pending) != 2 {
+			t.Fatalf("at limit: got %d pending events, error %v", len(pending), err)
+		}
+	} else if err == nil || !strings.Contains(err.Error(), wantError) {
+		t.Fatalf("Initialize() error = %v, want %q", err, wantError)
+	}
+}
+
+func TestInitializationPendingEventsLimit(t *testing.T) {
+	opts := initializationOptions()
+	checkPendingLimit(t, opts, "")
+	opts.MaxPendingEvents = 1
+	checkPendingLimit(t, opts, "pending event count limit exceeded")
+}
+
+func TestInitializationPendingBytesLimit(t *testing.T) {
+	opts := initializationOptions()
+	opts.MaxPendingBytes = 4
+	checkPendingLimit(t, opts, "")
+	opts.MaxPendingBytes--
+	checkPendingLimit(t, opts, "pending payload size limit exceeded")
+}
+
+func TestSourceInitializationFailure(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	closed := make(chan error, 1)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		conn, err := ws.Accept(w, r, nil)
+		if err != nil {
+			t.Errorf("accept: %v", err)
+			return
+		}
+		defer conn.CloseNow()
+		if _, _, err := conn.Read(ctx); err != nil {
+			t.Errorf("read request: %v", err)
+			return
+		}
+		if err := conn.Write(ctx, ws.MessageText, []byte("event")); err != nil {
+			t.Errorf("write event: %v", err)
+			return
+		}
+		_, _, err = conn.Read(ctx)
+		closed <- err
+	}))
+	defer server.Close()
+	opts := initializationOptions()
+	opts.MaxPendingBytes = 1
+	source, err := New(ctx, Options{URL: "ws" + strings.TrimPrefix(server.URL, "http"), MaxMessageSize: 1024, Initialization: opts})
+	if source != nil {
+		defer source.conn.CloseNow()
+		t.Fatal("New returned a source after initialization failed")
+	}
+	if err == nil || !strings.Contains(err.Error(), "pending payload size limit exceeded") {
+		t.Fatalf("unexpected initialization error: %v", err)
+	}
+	select {
+	case err := <-closed:
+		if err == nil || ctx.Err() != nil {
+			t.Fatalf("expected peer to observe connection closure, got %v (context %v)", err, ctx.Err())
+		}
+	case <-ctx.Done():
+		t.Fatal("connection remained open after initialization failed")
 	}
 }
