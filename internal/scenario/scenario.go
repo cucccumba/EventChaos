@@ -1,5 +1,7 @@
 package scenario
 
+const CurrentVersion = 1
+
 type Scenario struct {
 	Version     int               `yaml:"version"`
 	Name        string            `yaml:"name"`
