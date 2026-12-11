@@ -16,3 +16,13 @@ type ComponentConfig struct {
 	Type   string         `yaml:"type"`
 	Params map[string]any `yaml:",inline"`
 }
+
+type ValidatedScenario struct {
+	Version     int
+	Name        string
+	Description string
+	Seed        int64
+	Source      SourceConfig
+	Transforms  []TransformerConfig
+	Sink        SinkConfig
+}
