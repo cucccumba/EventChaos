@@ -1,0 +1,511 @@
+package runner
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/cucccumba/eventchaos/internal/scenario"
+)
+
+func writeEvents(
+	t *testing.T,
+	content string,
+) string {
+	t.Helper()
+
+	path := filepath.Join(
+		t.TempDir(),
+		"events.jsonl",
+	)
+
+	if err := os.WriteFile(
+		path,
+		[]byte(content),
+		0600,
+	); err != nil {
+		t.Fatal(err)
+	}
+
+	return path
+}
+
+func testScenario(path string) *scenario.Scenario {
+	return &scenario.Scenario{
+		Version: scenario.CurrentVersion,
+		Name:    "test-scenario",
+		Source: scenario.ComponentConfig{
+			Type: "jsonl",
+			Params: map[string]any{
+				"path": path,
+			},
+		},
+		Sink: scenario.ComponentConfig{
+			Type: "stdout",
+		},
+	}
+}
+
+func TestRun(t *testing.T) {
+	path := writeEvents(
+		t,
+		"{\"id\":1}\n{\"id\":2}\n",
+	)
+
+	definition := testScenario(path)
+
+	definition.Transforms = []scenario.ComponentConfig{
+		{
+			Type: "duplicate",
+			Params: map[string]any{
+				"probability": 1,
+			},
+		},
+	}
+
+	var output bytes.Buffer
+
+	result, err := Run(
+		context.Background(),
+		definition,
+		&output,
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if result.ScenarioName != "test-scenario" {
+		t.Fatalf(
+			"unexpected scenario name: %s",
+			result.ScenarioName,
+		)
+	}
+
+	if result.Seed != scenario.DefaultSeed {
+		t.Fatalf(
+			"unexpected seed: %d",
+			result.Seed,
+		)
+	}
+
+	if result.Stats.InputEvents != 2 {
+		t.Fatal("expected 2 input events")
+	}
+
+	if result.Stats.PublishedEvents != 4 {
+		t.Fatal("expected 4 published events")
+	}
+
+	expected := "{\"id\":1}\n" +
+		"{\"id\":1}\n" +
+		"{\"id\":2}\n" +
+		"{\"id\":2}\n"
+
+	if output.String() != expected {
+		t.Fatalf(
+			"unexpected output: %q",
+			output.String(),
+		)
+	}
+
+	if len(result.Stats.Transformers) != 1 {
+		t.Fatal("expected one transformer")
+	}
+
+	if result.Stats.Transformers[0].AddedEvents != 2 {
+		t.Fatal("expected two added events")
+	}
+}
+
+func TestRunFile(t *testing.T) {
+	eventsPath := writeEvents(
+		t,
+		"{\"id\":1}\n{\"id\":2}\n",
+	)
+
+	content := fmt.Sprintf(`
+version: 1
+name: yaml-scenario
+seed: 123
+
+source:
+  type: jsonl
+  path: %q
+
+transforms:
+  - type: duplicate
+    probability: 1
+  - type: drop
+    probability: 0
+
+sink:
+  type: stdout
+`, eventsPath)
+
+	path := filepath.Join(
+		t.TempDir(),
+		"scenario.yaml",
+	)
+
+	if err := os.WriteFile(
+		path,
+		[]byte(content),
+		0600,
+	); err != nil {
+		t.Fatal(err)
+	}
+
+	var output bytes.Buffer
+
+	result, err := RunFile(
+		context.Background(),
+		path,
+		&output,
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if result.ScenarioName != "yaml-scenario" {
+		t.Fatal("unexpected scenario name")
+	}
+
+	if result.Seed != 123 {
+		t.Fatal("unexpected seed")
+	}
+
+	if result.Stats.InputEvents != 2 {
+		t.Fatal("expected two input events")
+	}
+
+	if result.Stats.PublishedEvents != 4 {
+		t.Fatal("expected four published events")
+	}
+
+	if len(result.Stats.Transformers) != 2 {
+		t.Fatal("expected two transformers")
+	}
+}
+
+func TestRunWithoutTransforms(t *testing.T) {
+	content := "{\"id\":1}\n{\"id\":2}\n"
+
+	definition := testScenario(
+		writeEvents(t, content),
+	)
+
+	var output bytes.Buffer
+
+	result, err := Run(
+		context.Background(),
+		definition,
+		&output,
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if result.Stats.InputEvents != 2 {
+		t.Fatal("expected two input events")
+	}
+
+	if result.Stats.PublishedEvents != 2 {
+		t.Fatal("expected two published events")
+	}
+
+	if output.String() != content {
+		t.Fatal("events were unexpectedly modified")
+	}
+}
+
+func TestRunPartialStats(t *testing.T) {
+	path := writeEvents(
+		t,
+		"{\"id\":1}\ninvalid-json\n",
+	)
+
+	var output bytes.Buffer
+
+	result, err := Run(
+		context.Background(),
+		testScenario(path),
+		&output,
+	)
+
+	if err == nil {
+		t.Fatal("expected execution error")
+	}
+
+	if !strings.Contains(
+		err.Error(),
+		"invalid JSON at line 2",
+	) {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	if result.Stats.InputEvents != 1 {
+		t.Fatal("expected one input event")
+	}
+
+	if result.Stats.PublishedEvents != 1 {
+		t.Fatal("expected one published event")
+	}
+
+	if output.String() != "{\"id\":1}\n" {
+		t.Fatal("unexpected partial output")
+	}
+}
+
+func TestRunDeterministic(t *testing.T) {
+	var input strings.Builder
+
+	for i := 0; i < 128; i++ {
+		fmt.Fprintf(
+			&input,
+			"{\"id\":%d}\n",
+			i,
+		)
+	}
+
+	definition := testScenario(
+		writeEvents(t, input.String()),
+	)
+
+	definition.Transforms = []scenario.ComponentConfig{
+		{
+			Type: "duplicate",
+			Params: map[string]any{
+				"probability": 0.5,
+			},
+		},
+		{
+			Type: "drop",
+			Params: map[string]any{
+				"probability": 0.1,
+			},
+		},
+		{
+			Type: "reorder",
+			Params: map[string]any{
+				"window": 5,
+			},
+		},
+	}
+
+	var first bytes.Buffer
+	var second bytes.Buffer
+
+	ctx := context.Background()
+
+	a, err := Run(ctx, definition, &first)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	b, err := Run(ctx, definition, &second)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if first.String() != second.String() {
+		t.Fatal("execution is not deterministic")
+	}
+
+	if a.Stats.PublishedEvents != b.Stats.PublishedEvents {
+		t.Fatal("published event counts differ")
+	}
+}
+
+func TestRunCanceledContext(t *testing.T) {
+	ctx, cancel := context.WithCancel(
+		context.Background(),
+	)
+	cancel()
+
+	var output bytes.Buffer
+
+	_, err := Run(
+		ctx,
+		testScenario("events.jsonl"),
+		&output,
+	)
+
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	if output.Len() != 0 {
+		t.Fatal("unexpected output")
+	}
+}
+
+type failingWriter struct {
+	err error
+}
+
+func (w failingWriter) Write(
+	_ []byte,
+) (int, error) {
+	return 0, w.err
+}
+
+func TestRunPublishError(t *testing.T) {
+	path := writeEvents(
+		t,
+		"{\"id\":1}\n",
+	)
+
+	expectedErr := errors.New("write failed")
+
+	result, err := Run(
+		context.Background(),
+		testScenario(path),
+		failingWriter{err: expectedErr},
+	)
+
+	if !errors.Is(err, expectedErr) {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	if result.Stats.InputEvents != 1 {
+		t.Fatal("expected one input event")
+	}
+
+	if result.Stats.PublishedEvents != 0 {
+		t.Fatal("expected zero published events")
+	}
+}
+
+func TestRunFileErrors(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "scenario.yaml")
+	_, err := RunFile(context.Background(), path, io.Discard)
+	if !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("missing scenario: got %v", err)
+	}
+
+	if err := os.WriteFile(path, []byte("name: ["), 0600); err != nil {
+		t.Fatal(err)
+	}
+	_, err = RunFile(context.Background(), path, io.Discard)
+	if err == nil || !strings.Contains(err.Error(), "decode scenario") {
+		t.Fatalf("invalid YAML: got %v", err)
+	}
+}
+
+func TestRunInvalidScenario(t *testing.T) {
+	unsupported := testScenario("events.jsonl")
+	unsupported.Version = scenario.CurrentVersion + 1
+	for _, tc := range []struct {
+		name       string
+		definition *scenario.Scenario
+		want       string
+	}{
+		{"nil", nil, "scenario is nil"},
+		{"version", unsupported, "unsupported scenario version"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := Run(context.Background(), tc.definition, io.Discard)
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("got %v, want error containing %q", err, tc.want)
+			}
+		})
+	}
+}
+
+func TestRunMissingSource(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "missing.jsonl")
+	_, err := Run(context.Background(), testScenario(path), io.Discard)
+	if !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("missing source: got %v", err)
+	}
+}
+
+func TestExecuteErrors(t *testing.T) {
+	ctx := context.Background()
+	_, err := Execute(ctx, nil, io.Discard)
+	if err == nil || !strings.Contains(err.Error(), "validated scenario is nil") {
+		t.Fatalf("nil configuration: got %v", err)
+	}
+
+	cfg, err := testScenario("events.jsonl").Validate()
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.Transforms = []scenario.TransformerConfig{nil}
+	_, err = Execute(ctx, cfg, io.Discard)
+	if err == nil || !strings.Contains(err.Error(), "build transformer 0") {
+		t.Fatalf("invalid transformer: got %v", err)
+	}
+
+	ctx, cancel := context.WithCancel(ctx)
+	cancel()
+	result, err := Execute(ctx, cfg, io.Discard)
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("canceled execution: got %v", err)
+	}
+	if result.ScenarioName != cfg.Name || result.Seed != cfg.Seed {
+		t.Fatalf("canceled execution lost scenario metadata: %+v", result)
+	}
+}
+
+func TestRunClosesSourceOnFailure(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		output io.Writer
+		want   string
+	}{
+		{"sink initialization", nil, "stdout writer is required"},
+		{"execution", io.Discard, "invalid JSON at line 1"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			path := writeEvents(t, "invalid-json\n")
+			_, err := Run(context.Background(), testScenario(path), tc.output)
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("got %v, want error containing %q", err, tc.want)
+			}
+			// On Linux an open file can be removed, so check its descriptors too.
+			if entries, err := os.ReadDir("/proc/self/fd"); err == nil {
+				for _, entry := range entries {
+					target, err := os.Readlink(filepath.Join("/proc/self/fd", entry.Name()))
+					if err == nil && target == path {
+						t.Fatalf("source still open: %s", target)
+					}
+				}
+			}
+			if err := os.Remove(path); err != nil {
+				t.Fatalf("remove source after failure: %v", err)
+			}
+		})
+	}
+}
+
+func TestJoinCleanupError(t *testing.T) {
+	runErr := errors.New("execution failed")
+	closeErr := errors.New("cleanup failed")
+	err := joinCleanupError(runErr, "source", closeErr)
+	if !errors.Is(err, runErr) || !errors.Is(err, closeErr) || !strings.Contains(err.Error(), "close source") {
+		t.Fatalf("unexpected combined error: %v", err)
+	}
+}
+
+func TestRunLeavesExternalWriterOpen(t *testing.T) {
+	output, err := os.CreateTemp(t.TempDir(), "output")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer output.Close()
+
+	_, err = Run(context.Background(), testScenario(writeEvents(t, "{}\n")), output)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := output.WriteString("after run\n"); err != nil {
+		t.Fatalf("write after Run: %v", err)
+	}
+}
