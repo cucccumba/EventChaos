@@ -128,6 +128,15 @@ func runScenario(
 	stdout io.Writer,
 	stderr io.Writer,
 ) error {
+	var reportFile *os.File
+	if options.ReportPath != "" {
+		var err error
+		reportFile, err = report.CreateFile(options.ReportPath)
+		if err != nil {
+			return err
+		}
+	}
+
 	startedAt := time.Now()
 
 	result, runErr := executeScenario(
@@ -148,7 +157,7 @@ func runScenario(
 		)
 	}
 
-	if options.ReportPath != "" {
+	if reportFile != nil {
 		executionReport := report.Build(
 			result,
 			runErr,
@@ -156,8 +165,8 @@ func runScenario(
 			finishedAt,
 		)
 
-		jsonReportErr = report.WriteJSONFile(
-			options.ReportPath,
+		jsonReportErr = report.WriteReservedFile(
+			reportFile,
 			executionReport,
 		)
 	}

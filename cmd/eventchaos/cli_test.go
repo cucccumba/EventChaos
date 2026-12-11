@@ -563,3 +563,26 @@ func TestRunReportArguments(t *testing.T) {
 		}
 	}
 }
+
+func TestCLIReportFailureDoesNotExecuteScenario(t *testing.T) {
+	dir := t.TempDir()
+	eventsPath := filepath.Join(dir, "events.jsonl")
+	if err := os.WriteFile(eventsPath, []byte("{\"id\":1}\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	scenario := writeScenarioFile(t, fmt.Sprintf(`
+version: 1
+name: report-failure
+source: {type: jsonl, path: %q}
+sink: {type: stdout}
+`, eventsPath))
+	reportPath := filepath.Join(dir, "missing", "report.json")
+	var output bytes.Buffer
+	err := runCLI(context.Background(), []string{"run", scenario, "--report", reportPath}, &output, io.Discard)
+	if !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("got %v, want missing report directory error", err)
+	}
+	if output.Len() != 0 {
+		t.Fatalf("scenario published events despite report creation failure: %q", output.String())
+	}
+}

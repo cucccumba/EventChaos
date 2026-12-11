@@ -18,14 +18,19 @@ The engine coordinates event processing, while the pipeline applies transformati
 ## Project structure
 
 ```text
-cmd/eventchaos/    Application entry point
+cmd/eventchaos/    Application entry point (CLI)
 internal/
 ├── config/        Configuration loading and validation
 ├── engine/        Processing engine and pipeline
+├── env/           .env config injection
 ├── event/         Transport-independent event model
+├── factory/       Building declarative scenario
 ├── metrics/       Transformer operation metrics
-├── source/        Event source implementations
+├── report/        Execution report
+├── runner/        Declarative scenario runner
+├── scenario/      Scenario definition, validation and parsing
 ├── sink/          Event sink implementations
+├── source/        Event source implementations
 └── transform/     Transformer implementations
 ```
 
