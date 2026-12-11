@@ -63,9 +63,7 @@ func (m JSONMatcher) Match(
 
 	if len(m.RejectConditions) > 0 &&
 		matchesConditions(document, m.RejectConditions) {
-		return false, fmt.Errorf(
-			"server rejected initialization request",
-		)
+		return false, ErrInitializationRejected
 	}
 
 	return matchesConditions(document, m.MatchConditions), nil

@@ -79,13 +79,13 @@ func (b *pendingBuffer) Add(
 	payload []byte,
 ) error {
 	if len(b.events) >= b.maxEvents {
-		return fmt.Errorf("pending event count limit exceeded")
+		return ErrPendingEventsLimit
 	}
 
 	size := int64(len(payload))
 
 	if size > b.maxBytes-b.bytes {
-		return fmt.Errorf("pending payload size limit exceeded")
+		return ErrPendingBytesLimit
 	}
 
 	ev, err := ToEvent(messageType, payload)
@@ -180,7 +180,11 @@ func awaitResponse(
 		)
 
 		if err != nil {
-			return fmt.Errorf("match response: %w", err)
+			return fmt.Errorf(
+				"%w: %w",
+				ErrResponseMatching,
+				err,
+			)
 		}
 
 		if matched {

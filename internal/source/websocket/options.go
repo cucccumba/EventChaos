@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"time"
 
 	transport "github.com/cucccumba/eventchaos/internal/transport/websocket"
 )
@@ -15,6 +16,10 @@ type Options struct {
 	Headers        http.Header
 	TLSConfig      *tls.Config
 	Initialization transport.InitializationOptions
+
+	ConnectTimeout        time.Duration
+	InitializationTimeout time.Duration
+	Reconnect             ReconnectOptions
 }
 
 func (o Options) Validate() error {
@@ -39,6 +44,22 @@ func (o Options) Validate() error {
 		return fmt.Errorf(
 			"TLS configuration requires wss scheme",
 		)
+	}
+
+	if o.ConnectTimeout < 0 {
+		return fmt.Errorf(
+			"connect timeout must not be negative",
+		)
+	}
+
+	if o.InitializationTimeout < 0 {
+		return fmt.Errorf(
+			"initialization timeout must not be negative",
+		)
+	}
+
+	if err := o.Reconnect.Validate(); err != nil {
+		return err
 	}
 
 	return o.Initialization.Validate()
