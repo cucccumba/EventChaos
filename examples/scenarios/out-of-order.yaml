@@ -1,0 +1,15 @@
+version: 1
+name: out-of-order
+description: Simulate out-of-order event delivery
+seed: 42
+
+source:
+  type: jsonl
+  path: examples/test_reorder.jsonl
+
+transforms:
+  - type: reorder
+    window: 5
+
+sink:
+  type: stdout

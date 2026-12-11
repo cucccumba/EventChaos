@@ -1,0 +1,15 @@
+version: 1
+name: event-loss
+description: Simulate unreliable event delivery
+seed: 42
+
+source:
+  type: jsonl
+  path: examples/events.jsonl
+
+transforms:
+  - type: drop
+    probability: 0.3
+
+sink:
+  type: stdout

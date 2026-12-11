@@ -106,6 +106,39 @@ Transformers are flushed in execution order. Events returned by a transformer du
 
 Cancellation and execution errors terminate processing without automatic flushing.
 
+## Declarative Scenario Execution
+
+Declarative scenarios provide a configuration-driven execution layer above the core streaming engine.
+
+```mermaid
+flowchart TD
+    A[CLI] --> B[Scenario Runner]
+    B --> C[Scenario Loader]
+    C --> D[Environment Substitution]
+    D --> E[Scenario Validation]
+    E --> F[Component Factories]
+    F --> G[Engine]
+    G --> H[Execution Result]
+    H --> I[Execution Report]
+```
+
+### Component Responsibilities
+
+| Package | Responsibility |
+|---|---|
+| `scenario` | Scenario model, YAML parsing, environment substitution, and validation. |
+| `factory` | Component construction from validated configurations. |
+| `runner` | Scenario orchestration and resource lifecycle management. |
+| `engine` | Transport-independent event processing. |
+| `report` | Versioned machine-readable execution reports. |
+| `env` | Optional environment file loading. |
+
+The engine remains independent of configuration formats, component factories, CLI commands, and report serialization.
+
+Resource ownership is managed by the scenario runner. Component factories return cleanup functions that are executed when a scenario completes or fails.
+
+The legacy environment-based execution path preserves its existing transformer ordering and random seed derivation.
+
 ## Determinism
 
 Each randomized transformer receives a dedicated pseudo-random number generator initialized with a seed derived from the scenario seed.

@@ -1,0 +1,17 @@
+version: 1
+name: slow-delivery
+description: Simulate increased event delivery latency
+seed: 42
+
+source:
+  type: jsonl
+  path: examples/events.jsonl
+
+transforms:
+  - type: sync_delay
+    probability: 1.0
+    min_delay: 100ms
+    max_delay: 500ms
+
+sink:
+  type: stdout

@@ -1,0 +1,21 @@
+version: 1
+name: environment-based-scenario
+seed: ${CHAOS_SEED:-42}
+
+source:
+  type: jsonl
+  path: "${EVENTS_PATH:-examples/events.jsonl}"
+  max_event_size: ${MAX_EVENT_SIZE:-16777216}
+
+transforms:
+  - type: duplicate
+    probability: ${DUPLICATE_PROBABILITY:-0.2}
+
+  - type: drop
+    probability: ${DROP_PROBABILITY:-0.05}
+
+  - type: reorder
+    window: ${REORDER_WINDOW:-5}
+
+sink:
+  type: stdout

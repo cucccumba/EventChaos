@@ -1,0 +1,13 @@
+version: 1
+name: passthrough
+description: Forward events without modifications
+seed: 42
+
+source:
+  type: jsonl
+  path: examples/events.jsonl
+
+transforms: []
+
+sink:
+  type: stdout
