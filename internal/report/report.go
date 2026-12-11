@@ -1,0 +1,59 @@
+package report
+
+import "time"
+
+const CurrentVersion = 1
+
+type Status string
+
+const (
+	StatusSuccess  Status = "success"
+	StatusFailed   Status = "failed"
+	StatusCanceled Status = "canceled"
+	StatusTimeout  Status = "timeout"
+)
+
+type ExecutionReport struct {
+	Version int `json:"version"`
+
+	Scenario string `json:"scenario,omitempty"`
+	Seed     *int64 `json:"seed,omitempty"`
+
+	Status Status `json:"status"`
+
+	StartedAt  time.Time `json:"started_at"`
+	FinishedAt time.Time `json:"finished_at"`
+	DurationMs int64     `json:"duration_ms"`
+
+	Error *ExecutionError `json:"error,omitempty"`
+
+	Stats ExecutionStats `json:"stats"`
+}
+
+type ExecutionError struct {
+	Code string `json:"code"`
+}
+
+type ExecutionStats struct {
+	InputEvents     uint64 `json:"input_events"`
+	PublishedEvents uint64 `json:"published_events"`
+
+	Transformers []TransformerStats `json:"transformers"`
+}
+
+type TransformerStats struct {
+	Index int    `json:"index"`
+	Name  string `json:"name"`
+
+	InputEvents  uint64 `json:"input_events"`
+	OutputEvents uint64 `json:"output_events"`
+
+	AddedEvents     uint64 `json:"added_events"`
+	RemovedEvents   uint64 `json:"removed_events"`
+	BufferedEvents  uint64 `json:"buffered_events"`
+	ReorderedEvents uint64 `json:"reordered_events"`
+	DelayedEvents   uint64 `json:"delayed_events"`
+
+	ApplyErrors uint64 `json:"apply_errors"`
+	FlushErrors uint64 `json:"flush_errors"`
+}

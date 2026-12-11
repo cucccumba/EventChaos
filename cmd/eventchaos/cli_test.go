@@ -3,11 +3,14 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/cucccumba/eventchaos/internal/report"
 )
 
 func writeScenarioFile(
@@ -304,5 +307,93 @@ sink:
 				value,
 			)
 		}
+	}
+}
+
+func TestCLIRunWithReport(t *testing.T) {
+	dir := t.TempDir()
+
+	eventsPath := filepath.Join(dir, "events.jsonl")
+	reportPath := filepath.Join(dir, "report.json")
+
+	if err := os.WriteFile(
+		eventsPath,
+		[]byte("{\"id\":1}\n{\"id\":2}\n"),
+		0600,
+	); err != nil {
+		t.Fatal(err)
+	}
+
+	scenarioPath := writeScenarioFile(
+		t,
+		fmt.Sprintf(`
+version: 1
+name: report-test
+seed: 0
+
+source:
+  type: jsonl
+  path: %q
+
+transforms:
+  - type: duplicate
+    probability: 1
+
+sink:
+  type: stdout
+`, eventsPath),
+	)
+
+	var output bytes.Buffer
+	var diagnostics bytes.Buffer
+
+	err := runCLI(
+		context.Background(),
+		[]string{
+			"run",
+			scenarioPath,
+			"--report",
+			reportPath,
+		},
+		&output,
+		&diagnostics,
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	data, err := os.ReadFile(reportPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var executionReport report.ExecutionReport
+
+	if err := json.Unmarshal(
+		data,
+		&executionReport,
+	); err != nil {
+		t.Fatal(err)
+	}
+
+	if executionReport.Status != report.StatusSuccess {
+		t.Fatal("expected successful execution")
+	}
+
+	if executionReport.Stats.InputEvents != 2 {
+		t.Fatal("expected two input events")
+	}
+
+	if executionReport.Stats.PublishedEvents != 4 {
+		t.Fatal("expected four published events")
+	}
+
+	if executionReport.Seed == nil ||
+		*executionReport.Seed != 0 {
+		t.Fatal("expected zero seed")
+	}
+
+	if strings.Count(output.String(), "\n") != 4 {
+		t.Fatal("unexpected event output")
 	}
 }

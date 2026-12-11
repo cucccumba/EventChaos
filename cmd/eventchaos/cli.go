@@ -6,8 +6,10 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"time"
 
 	"github.com/cucccumba/eventchaos/internal/env"
+	"github.com/cucccumba/eventchaos/internal/report"
 	"github.com/cucccumba/eventchaos/internal/runner"
 	"github.com/cucccumba/eventchaos/internal/scenario"
 )
@@ -15,10 +17,13 @@ import (
 const usage = `EventChaos - chaos testing toolkit for event-driven applications.
 
 Usage:
-  eventchaos run <scenario.yaml>
+  eventchaos run <scenario.yaml> [--report <file>]
   eventchaos validate <scenario.yaml>
   eventchaos version
   eventchaos help
+
+Run options:
+  --report <file>   Write a JSON execution report
 
 Commands:
   run         Execute a declarative scenario
@@ -45,15 +50,18 @@ func runCLI(
 
 	switch args[0] {
 	case "run":
-		if len(args) != 2 {
-			return errors.New(
-				"usage: eventchaos run <scenario.yaml>",
+		options, err := parseRunArgs(args[1:])
+		if err != nil {
+			return fmt.Errorf(
+				"usage: eventchaos run <scenario.yaml> "+
+					"[--report <file>]: %w",
+				err,
 			)
 		}
 
 		return runScenario(
 			ctx,
-			args[1],
+			options,
 			stdout,
 			stderr,
 		)
@@ -116,34 +124,69 @@ func loadScenarioEnv() error {
 
 func runScenario(
 	ctx context.Context,
-	path string,
+	options runOptions,
 	stdout io.Writer,
 	stderr io.Writer,
 ) error {
-	if err := ctx.Err(); err != nil {
-		return err
-	}
+	startedAt := time.Now()
 
-	if err := loadScenarioEnv(); err != nil {
-		return err
-	}
-
-	result, runErr := runner.RunFile(
+	result, runErr := executeScenario(
 		ctx,
-		path,
+		options.ScenarioPath,
 		stdout,
 	)
 
-	if result.ScenarioName == "" {
-		return runErr
+	finishedAt := time.Now()
+
+	var humanReportErr error
+	var jsonReportErr error
+
+	if result.ScenarioName != "" {
+		humanReportErr = printReport(
+			stderr,
+			result,
+		)
 	}
 
-	reportErr := printReport(
-		stderr,
-		result,
-	)
+	if options.ReportPath != "" {
+		executionReport := report.Build(
+			result,
+			runErr,
+			startedAt,
+			finishedAt,
+		)
 
-	return errors.Join(runErr, reportErr)
+		jsonReportErr = report.WriteJSONFile(
+			options.ReportPath,
+			executionReport,
+		)
+	}
+
+	return errors.Join(
+		runErr,
+		humanReportErr,
+		jsonReportErr,
+	)
+}
+
+func executeScenario(
+	ctx context.Context,
+	path string,
+	output io.Writer,
+) (runner.Result, error) {
+	if err := ctx.Err(); err != nil {
+		return runner.Result{}, err
+	}
+
+	if err := loadScenarioEnv(); err != nil {
+		return runner.Result{}, err
+	}
+
+	return runner.RunFile(
+		ctx,
+		path,
+		output,
+	)
 }
 
 func validateScenario(
