@@ -5,6 +5,9 @@ import (
 	"fmt"
 	"strings"
 	"time"
+
+	"github.com/cucccumba/eventchaos/internal/scenario/params"
+	ws "github.com/cucccumba/eventchaos/internal/scenario/websocket"
 )
 
 const DefaultSeed int64 = 42
@@ -81,6 +84,17 @@ func validateSource(
 	switch component.Type {
 	case "jsonl":
 		return validateJSONLSource(component.Params)
+	case "websocket":
+		cfg, err := ws.ValidateSource(
+			component.Params,
+		)
+		if err != nil {
+			return nil, err
+		}
+
+		return WebSocketSourceConfig{
+			SourceConfig: cfg,
+		}, nil
 
 	case "":
 		return nil, errors.New("source type is required")
@@ -94,17 +108,17 @@ func validateSource(
 }
 
 func validateJSONLSource(
-	params map[string]any,
+	parameters map[string]any,
 ) (SourceConfig, error) {
-	if err := validateParams(
-		params,
+	if err := params.ValidateParams(
+		parameters,
 		"path",
 		"max_event_size",
 	); err != nil {
 		return nil, err
 	}
 
-	path, err := stringParam(params, "path", "")
+	path, err := params.StringParam(parameters, "path", "")
 	if err != nil {
 		return nil, err
 	}
@@ -113,8 +127,8 @@ func validateJSONLSource(
 		return nil, errors.New("path is required")
 	}
 
-	maxEventSize, err := intParam(
-		params,
+	maxEventSize, err := params.IntParam(
+		parameters,
 		"max_event_size",
 		DefaultMaxEventSize,
 	)
@@ -139,7 +153,7 @@ func validateSink(
 ) (SinkConfig, error) {
 	switch component.Type {
 	case "stdout":
-		if err := validateParams(component.Params); err != nil {
+		if err := params.ValidateParams(component.Params); err != nil {
 			return nil, err
 		}
 
@@ -186,15 +200,15 @@ func validateTransformer(
 }
 
 func validateDuplicate(
-	params map[string]any,
+	parameters map[string]any,
 ) (TransformerConfig, error) {
-	if err := validateParams(
-		params, "probability",
+	if err := params.ValidateParams(
+		parameters, "probability",
 	); err != nil {
 		return nil, err
 	}
 
-	probability, err := probabilityParam(params, 0.2)
+	probability, err := params.ProbabilityParam(parameters, 0.2)
 	if err != nil {
 		return nil, err
 	}
@@ -205,15 +219,15 @@ func validateDuplicate(
 }
 
 func validateDrop(
-	params map[string]any,
+	parameters map[string]any,
 ) (TransformerConfig, error) {
-	if err := validateParams(
-		params, "probability",
+	if err := params.ValidateParams(
+		parameters, "probability",
 	); err != nil {
 		return nil, err
 	}
 
-	probability, err := probabilityParam(params, 0.05)
+	probability, err := params.ProbabilityParam(parameters, 0.05)
 	if err != nil {
 		return nil, err
 	}
@@ -224,15 +238,15 @@ func validateDrop(
 }
 
 func validateReorder(
-	params map[string]any,
+	parameters map[string]any,
 ) (TransformerConfig, error) {
-	if err := validateParams(
-		params, "window",
+	if err := params.ValidateParams(
+		parameters, "window",
 	); err != nil {
 		return nil, err
 	}
 
-	window, err := intParam(params, "window", 5)
+	window, err := params.IntParam(parameters, "window", 5)
 	if err != nil {
 		return nil, err
 	}
@@ -249,10 +263,10 @@ func validateReorder(
 }
 
 func validateSyncDelay(
-	params map[string]any,
+	parameters map[string]any,
 ) (TransformerConfig, error) {
-	if err := validateParams(
-		params,
+	if err := params.ValidateParams(
+		parameters,
 		"probability",
 		"min_delay",
 		"max_delay",
@@ -260,13 +274,13 @@ func validateSyncDelay(
 		return nil, err
 	}
 
-	probability, err := probabilityParam(params, 0.5)
+	probability, err := params.ProbabilityParam(parameters, 0.5)
 	if err != nil {
 		return nil, err
 	}
 
-	minDelay, err := durationParam(
-		params,
+	minDelay, err := params.DurationParam(
+		parameters,
 		"min_delay",
 		100*time.Millisecond,
 	)
@@ -274,8 +288,8 @@ func validateSyncDelay(
 		return nil, err
 	}
 
-	maxDelay, err := durationParam(
-		params,
+	maxDelay, err := params.DurationParam(
+		parameters,
 		"max_delay",
 		500*time.Millisecond,
 	)

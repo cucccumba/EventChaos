@@ -23,6 +23,9 @@ func BuildSource(
 	case scenario.JSONLSourceConfig:
 		return buildJSONLSource(c)
 
+	case scenario.WebSocketSourceConfig:
+		return buildWebSocketSource(ctx, c)
+
 	default:
 		return nil, nil, fmt.Errorf(
 			"unsupported source config: %T",

@@ -1,4 +1,4 @@
-package scenario
+package params
 
 import (
 	"fmt"
@@ -8,7 +8,7 @@ import (
 	"time"
 )
 
-func validateParams(
+func ValidateParams(
 	params map[string]any,
 	allowed ...string,
 ) error {
@@ -38,7 +38,7 @@ func validateParams(
 	return nil
 }
 
-func stringParam(
+func StringParam(
 	params map[string]any,
 	key string,
 	defaultValue string,
@@ -58,7 +58,7 @@ func stringParam(
 	return result, nil
 }
 
-func intParam(
+func IntParam(
 	params map[string]any,
 	key string,
 	defaultValue int,
@@ -78,7 +78,7 @@ func intParam(
 	return result, nil
 }
 
-func floatParam(
+func FloatParam(
 	params map[string]any,
 	key string,
 	defaultValue float64,
@@ -104,7 +104,7 @@ func floatParam(
 	}
 }
 
-func durationParam(
+func DurationParam(
 	params map[string]any,
 	key string,
 	defaultValue time.Duration,
@@ -131,11 +131,11 @@ func durationParam(
 	return result, nil
 }
 
-func probabilityParam(
+func ProbabilityParam(
 	params map[string]any,
 	defaultValue float64,
 ) (float64, error) {
-	value, err := floatParam(
+	value, err := FloatParam(
 		params, "probability", defaultValue,
 	)
 	if err != nil {
@@ -149,4 +149,43 @@ func probabilityParam(
 	}
 
 	return value, nil
+}
+
+func BoolParam(
+	params map[string]any,
+	key string,
+	defaultValue bool,
+) (bool, error) {
+	value, exists := params[key]
+	if !exists {
+		return defaultValue, nil
+	}
+
+	result, ok := value.(bool)
+	if !ok {
+		return false, fmt.Errorf(
+			"%s must be a boolean", key,
+		)
+	}
+
+	return result, nil
+}
+
+func MapParam(
+	params map[string]any,
+	key string,
+) (map[string]any, error) {
+	value, exists := params[key]
+	if !exists {
+		return nil, nil
+	}
+
+	result, ok := value.(map[string]any)
+	if !ok {
+		return nil, fmt.Errorf(
+			"%s must be a mapping", key,
+		)
+	}
+
+	return result, nil
 }

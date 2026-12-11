@@ -1,6 +1,10 @@
 package scenario
 
-import "time"
+import (
+	"time"
+
+	ws "github.com/cucccumba/eventchaos/internal/scenario/websocket"
+)
 
 type SourceConfig interface {
 	sourceConfig()
@@ -22,6 +26,12 @@ type JSONLSourceConfig struct {
 }
 
 func (JSONLSourceConfig) sourceConfig() {}
+
+type WebSocketSourceConfig struct {
+	ws.SourceConfig
+}
+
+func (WebSocketSourceConfig) sourceConfig() {}
 
 // Sinks
 
