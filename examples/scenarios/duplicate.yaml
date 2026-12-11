@@ -1,0 +1,15 @@
+version: 1
+name: duplicate-delivery
+description: Simulate at-least-once event delivery
+seed: 42
+
+source:
+  type: jsonl
+  path: examples/events.jsonl
+
+transforms:
+  - type: duplicate
+    probability: 1.0
+
+sink:
+  type: stdout

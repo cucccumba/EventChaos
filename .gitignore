@@ -20,3 +20,8 @@ coverage.out
 
 # AI
 agents.md
+
+
+# Output
+/report.json
+/output.jsonl

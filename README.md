@@ -24,17 +24,27 @@ Test how your application behaves when events are duplicated, lost, reordered, o
 - **Execution metrics** — inspect the effects of each transformer.
 - **Streaming architecture** — process events incrementally.
 - **Transport-agnostic design** — independent source and sink implementations.
-- **Zero external dependencies** — built entirely with the Go standard library.
+- **Declarative scenarios** — define reproducible chaos experiments using YAML.
+- **Composable pipelines** — configure transformer order and reuse transformer types.
+- **Environment substitution** — parameterize scenarios for different environments.
+- **Execution reports** — generate machine-readable JSON reports for CI/CD integration.
 
 ## How it works
 
 ```mermaid
-flowchart LR
-    A[Source] --> B[Duplicate]
-    B --> C[Drop]
-    C --> D[Reorder]
-    D --> E[Sync Delay]
-    E --> F[Sink]
+flowchart TD
+    A[YAML Scenario] --> B[Scenario Runner]
+
+    B --> C
+
+    subgraph Engine
+        C[Source] --> D[Transformer 1]
+        D --> E[Transformer 2]
+        E --> F[Transformer N]
+        F --> G[Sink]
+    end
+
+    Engine --> H[Execution Report]
 ```
 
 Transformers can be enabled or disabled independently.
@@ -54,39 +64,39 @@ git clone https://github.com/cucccumba/EventChaos.git
 cd EventChaos
 ```
 
-Create a `.env` file:
-
-```dotenv
-EVENTCHAOS_SEED=42
-
-EVENTCHAOS_DUPLICATE_ENABLED=true
-EVENTCHAOS_DUPLICATE_PROBABILITY=1.0
-
-EVENTCHAOS_DROP_ENABLED=false
-EVENTCHAOS_REORDER_ENABLED=false
-EVENTCHAOS_SYNC_DELAY_ENABLED=false
-```
-
-Run EventChaos:
+Run an example scenario:
 
 ```bash
-go run ./cmd/eventchaos
+go run ./cmd/eventchaos run examples/scenarios/duplicate.yaml
 ```
 
-Every event from the example input file is duplicated:
+Every input event is duplicated:
 
 ```text
 Input:   A B C D E
 Output:  A A B B C C D D E E
 ```
 
-Save transformed events to a file:
+Save transformed events and generate an execution report:
 
 ```bash
-go run ./cmd/eventchaos > output.jsonl
+go run ./cmd/eventchaos run examples/scenarios/duplicate.yaml \
+  --report report.json > output.jsonl
 ```
 
-Execution statistics are written separately to standard error.
+Validate your own scenario:
+
+```bash
+go run ./cmd/eventchaos validate scenario.yaml
+```
+
+Explore the available commands:
+
+```bash
+go run ./cmd/eventchaos help
+```
+
+See [Declarative Scenarios](docs/scenarios.md) to create custom chaos experiments.
 
 ## Documentation
 
@@ -95,6 +105,8 @@ Execution statistics are written separately to standard error.
 | [Configuration](docs/configuration.md) | Configuration parameters and defaults |
 | [Transformers](docs/transformers.md) | Available transformations and their behavior |
 | [Execution Metrics](docs/metrics.md) | Execution statistics and interpretation |
+| [Declarative Scenarios](docs/scenarios.md) | YAML scenario definitions and execution |
+| [Execution Reports](docs/reports.md) | Machine-readable reports and CI/CD integration |
 | [Architecture](docs/architecture.md) | Internal design and component contracts |
 | [Roadmap](docs/roadmap.md) | Planned features and milestones |
 
@@ -107,7 +119,7 @@ The core streaming engine and four chaos transformers are implemented.
 Upcoming milestones:
 
 - [ ] WebSocket integration and bidirectional chaos proxy.
-- [ ] Declarative YAML scenarios.
+- [x] Declarative YAML scenarios.
 - [ ] Kafka integration.
 - [ ] Record and replay.
 - [ ] Declarative assertions.

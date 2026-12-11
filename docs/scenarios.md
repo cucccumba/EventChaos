@@ -1,65 +1,153 @@
-# Execution Metrics
+# Declarative Scenarios
 
-EventChaos collects engine-level and per-transformer statistics. Execution reports are written to `stderr`, keeping the event stream on `stdout` separate.
+EventChaos supports versioned YAML scenarios for defining reproducible chaos experiments.
 
-## Engine metrics
+Scenarios describe the event source, an ordered transformation pipeline, and the output sink.
 
-| Metric | Description |
+## Quick Start
+
+```bash
+go run ./cmd/eventchaos run examples/scenarios/duplicate.yaml
+```
+
+Validate a scenario without executing it:
+
+```bash
+go run ./cmd/eventchaos validate examples/scenarios/duplicate.yaml
+```
+
+## Scenario Definition
+
+```yaml
+version: 1
+name: duplicate-delivery
+description: Simulate repeated event delivery
+seed: 42
+
+source:
+  type: jsonl
+  path: examples/events.jsonl
+
+transforms:
+  - type: duplicate
+    probability: 1.0
+
+sink:
+  type: stdout
+```
+
+| Field | Required | Description |
+|---|---|---|
+| `version` | Yes | Scenario schema version. Currently `1`. |
+| `name` | Yes | Human-readable scenario name. |
+| `description` | No | Optional scenario description. |
+| `seed` | No | Random seed. Defaults to `42`. |
+| `source` | Yes | Event source configuration. |
+| `transforms` | No | Ordered list of transformers. |
+| `sink` | Yes | Event sink configuration. |
+
+An empty or omitted transformer list forwards events without modifications.
+
+## Sources
+
+### JSONL
+
+```yaml
+source:
+  type: jsonl
+  path: examples/events.jsonl
+  max_event_size: 16777216
+```
+
+| Parameter | Default | Description |
+|---|---|---|
+| `path` | Required | Input JSONL file path. |
+| `max_event_size` | `16777216` | Maximum scanner buffer size in bytes. |
+
+Relative paths are resolved against the current working directory.
+
+## Sinks
+
+### Standard Output
+
+```yaml
+sink:
+  type: stdout
+```
+
+Events are written to standard output as JSONL.
+
+## Transformers
+
+Transformers are executed in declaration order.
+
+The same transformer type may appear multiple times. Each instance maintains independent state and receives a deterministic seed derived from the scenario seed.
+
+| Type | Parameters | Defaults |
+|---|---|---|
+| `duplicate` | `probability` | `0.2` |
+| `drop` | `probability` | `0.05` |
+| `reorder` | `window` | `5` |
+| `sync_delay` | `probability`, `min_delay`, `max_delay` | `0.5`, `100ms`, `500ms` |
+
+See [Transformers](transformers.md) for detailed behavior and constraints.
+
+## Environment Variable Substitution
+
+Scenario values may reference environment variables:
+
+```yaml
+source:
+  type: jsonl
+  path: "${EVENTS_PATH:-examples/events.jsonl}"
+
+transforms:
+  - type: duplicate
+    probability: ${DUPLICATE_PROBABILITY:-0.2}
+```
+
+Supported expressions:
+
+| Expression | Behavior |
 |---|---|
-| `InputEvents` | Number of events successfully read from the source. |
-| `PublishedEvents` | Number of events successfully published to the sink. |
-| `Duration` | Total engine execution time, including transformations, delays, flushing, and publication. |
+| `${VAR}` | Resolves an environment variable. Fails if it is not set. |
+| `${VAR:-default}` | Uses the default if the variable is unset or empty. |
+| `$$` | Escapes a dollar sign. |
 
-## Transformer metrics
+Substitution is applied to scalar values, not mapping keys.
 
-| Metric | Description |
-|---|---|
-| `InputEvents` | Number of events passed to `Apply()`, including failed calls. |
-| `OutputEvents` | Number of events successfully returned by `Apply()` and `Flush()`. |
-| `AddedEvents` | Number of additional events created. |
-| `RemovedEvents` | Number of intentionally dropped events. |
-| `BufferedEvents` | Current number of internally buffered events. |
-| `ReorderedEvents` | Number of events whose position changed within a window. |
-| `DelayedEvents` | Number of successfully completed non-zero event delays. |
-| `ApplyErrors` | Number of failed `Apply()` calls. |
-| `FlushErrors` | Number of failed `Flush()` calls. |
+Quoted values remain strings. Unquoted values may be interpreted as integers, floating-point numbers, or booleans.
 
-All operation metrics are cumulative counters except `BufferedEvents`, which represents the current buffer size.
+Environment variable values are not recursively expanded.
 
-## Example report
+The CLI optionally loads a `.env` file from the current working directory. Existing process environment variables take precedence.
 
-```text
-Scenario: combined-chaos
-Seed: 42
-Input: 100
-Published: 110
-Duration: 6.241s
-duplicate: input=100, output=120, added=20, removed=0, buffered=0, reordered=0, delayed=0, apply_errors=0, flush_errors=0
-drop: input=120, output=110, added=0, removed=10, buffered=0, reordered=0, delayed=0, apply_errors=0, flush_errors=0
-reorder: input=110, output=110, added=0, removed=0, buffered=0, reordered=84, delayed=0, apply_errors=0, flush_errors=0
-sync-delay: input=110, output=110, added=0, removed=0, buffered=0, reordered=0, delayed=30, apply_errors=0, flush_errors=0
+## Validation
+
+EventChaos validates scenarios before initializing components.
+
+Validation rejects unsupported schema versions, unknown component types, unknown parameters, invalid parameter types, and invalid parameter values.
+
+The `validate` command checks the configuration without opening external resources.
+
+## Reproducibility
+
+A scenario with the same seed, transformer configuration, and input event sequence produces reproducible transformation decisions.
+
+Changing transformer order may change the derived random seeds.
+
+Execution duration and external transport behavior are not guaranteed to be deterministic.
+
+## Execution Reports
+
+Generate a machine-readable execution report:
+
+```bash
+go run ./cmd/eventchaos run scenario.yaml --report report.json
 ```
 
-The values above are illustrative.
+See [Execution Reports](reports.md) for the report format.
 
-## Metric consistency
+## Examples
 
-For a transformer starting with an empty buffer and operating without errors:
-
-```text
-Output = Input + Added - Removed - Buffered
-```
-
-For a successfully completed scenario:
-
-```text
-Published = Input + TotalAdded - TotalRemoved
-```
-
-## Important considerations
-
-- Transformer output does not guarantee successful downstream processing or publication.
-- Buffered events are not considered dropped events.
-- Partial statistics are preserved when execution fails or is canceled.
-- Error counters reflect transformer method failures, not source or sink failures.
-- Event-count metrics are deterministic for successfully completed runs with the same version, input, configuration, and seed. Execution duration may vary.
+Ready-to-use scenarios are available in [examples/scenarios](../examples/scenarios/).

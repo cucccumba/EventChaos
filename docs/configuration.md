@@ -1,3 +1,14 @@
+# Environment-based Configuration
+
+This document describes the legacy environment-based
+configuration mode.
+
+For YAML-based configuration, see
+[Declarative Scenarios](scenarios.md).
+
+Legacy configuration is used when EventChaos is
+started without command-line arguments.
+
 ## Configuration
 
 EventChaos is configured through environment variables or a `.env` file located in the current working directory.
