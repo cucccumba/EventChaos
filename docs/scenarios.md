@@ -1,0 +1,153 @@
+# Declarative Scenarios
+
+EventChaos supports versioned YAML scenarios for defining reproducible chaos experiments.
+
+Scenarios describe the event source, an ordered transformation pipeline, and the output sink.
+
+## Quick Start
+
+```bash
+go run ./cmd/eventchaos run examples/scenarios/duplicate.yaml
+```
+
+Validate a scenario without executing it:
+
+```bash
+go run ./cmd/eventchaos validate examples/scenarios/duplicate.yaml
+```
+
+## Scenario Definition
+
+```yaml
+version: 1
+name: duplicate-delivery
+description: Simulate repeated event delivery
+seed: 42
+
+source:
+  type: jsonl
+  path: examples/events.jsonl
+
+transforms:
+  - type: duplicate
+    probability: 1.0
+
+sink:
+  type: stdout
+```
+
+| Field | Required | Description |
+|---|---|---|
+| `version` | Yes | Scenario schema version. Currently `1`. |
+| `name` | Yes | Human-readable scenario name. |
+| `description` | No | Optional scenario description. |
+| `seed` | No | Random seed. Defaults to `42`. |
+| `source` | Yes | Event source configuration. |
+| `transforms` | No | Ordered list of transformers. |
+| `sink` | Yes | Event sink configuration. |
+
+An empty or omitted transformer list forwards events without modifications.
+
+## Sources
+
+### JSONL
+
+```yaml
+source:
+  type: jsonl
+  path: examples/events.jsonl
+  max_event_size: 16777216
+```
+
+| Parameter | Default | Description |
+|---|---|---|
+| `path` | Required | Input JSONL file path. |
+| `max_event_size` | `16777216` | Maximum scanner buffer size in bytes. |
+
+Relative paths are resolved against the current working directory.
+
+## Sinks
+
+### Standard Output
+
+```yaml
+sink:
+  type: stdout
+```
+
+Events are written to standard output as JSONL.
+
+## Transformers
+
+Transformers are executed in declaration order.
+
+The same transformer type may appear multiple times. Each instance maintains independent state and receives a deterministic seed derived from the scenario seed.
+
+| Type | Parameters | Defaults |
+|---|---|---|
+| `duplicate` | `probability` | `0.2` |
+| `drop` | `probability` | `0.05` |
+| `reorder` | `window` | `5` |
+| `sync_delay` | `probability`, `min_delay`, `max_delay` | `0.5`, `100ms`, `500ms` |
+
+See [Transformers](transformers.md) for detailed behavior and constraints.
+
+## Environment Variable Substitution
+
+Scenario values may reference environment variables:
+
+```yaml
+source:
+  type: jsonl
+  path: "${EVENTS_PATH:-examples/events.jsonl}"
+
+transforms:
+  - type: duplicate
+    probability: ${DUPLICATE_PROBABILITY:-0.2}
+```
+
+Supported expressions:
+
+| Expression | Behavior |
+|---|---|
+| `${VAR}` | Resolves an environment variable. Fails if it is not set. |
+| `${VAR:-default}` | Uses the default if the variable is unset or empty. |
+| `$$` | Escapes a dollar sign. |
+
+Substitution is applied to scalar values, not mapping keys.
+
+Quoted values remain strings. Unquoted values may be interpreted as integers, floating-point numbers, or booleans.
+
+Environment variable values are not recursively expanded.
+
+The CLI optionally loads a `.env` file from the current working directory. Existing process environment variables take precedence.
+
+## Validation
+
+EventChaos validates scenarios before initializing components.
+
+Validation rejects unsupported schema versions, unknown component types, unknown parameters, invalid parameter types, and invalid parameter values.
+
+The `validate` command checks the configuration without opening external resources.
+
+## Reproducibility
+
+A scenario with the same seed, transformer configuration, and input event sequence produces reproducible transformation decisions.
+
+Changing transformer order may change the derived random seeds.
+
+Execution duration and external transport behavior are not guaranteed to be deterministic.
+
+## Execution Reports
+
+Generate a machine-readable execution report:
+
+```bash
+go run ./cmd/eventchaos run scenario.yaml --report report.json
+```
+
+See [Execution Reports](reports.md) for the report format.
+
+## Examples
+
+Ready-to-use scenarios are available in [examples/scenarios](../examples/scenarios/).

@@ -38,7 +38,7 @@ EventChaos aims to become a transport-agnostic chaos testing toolkit for recorde
 
 ## M4 — Declarative Scenarios
 
-**Status: Planned**
+**Status: Completed**
 
 - YAML-based scenario configuration.
 - Configurable transformer ordering.
