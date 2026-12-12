@@ -189,3 +189,66 @@ func MapParam(
 
 	return result, nil
 }
+
+func StringMapParam(
+	params map[string]any,
+	key string,
+) (map[string]string, error) {
+	value, exists := params[key]
+	if !exists {
+		return nil, nil
+	}
+
+	raw, ok := value.(map[string]any)
+	if !ok {
+		return nil, fmt.Errorf(
+			"%s must be a mapping",
+			key,
+		)
+	}
+
+	result := make(map[string]string, len(raw))
+
+	for name, value := range raw {
+		str, ok := value.(string)
+		if !ok {
+			return nil, fmt.Errorf(
+				"%s values must be strings",
+				key,
+			)
+		}
+
+		result[name] = str
+	}
+
+	return result, nil
+}
+
+func Int64Param(
+	params map[string]any,
+	key string,
+	defaultValue int64,
+) (int64, error) {
+	value, exists := params[key]
+	if !exists {
+		return defaultValue, nil
+	}
+
+	switch v := value.(type) {
+	case int:
+		return int64(v), nil
+
+	case int64:
+		return v, nil
+
+	case uint64:
+		if v <= math.MaxInt64 {
+			return int64(v), nil
+		}
+	}
+
+	return 0, fmt.Errorf(
+		"%s must be a valid int64",
+		key,
+	)
+}

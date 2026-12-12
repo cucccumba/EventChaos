@@ -38,7 +38,7 @@ func ValidateSource(
 		return SourceConfig{}, err
 	}
 
-	maxMessageSize, err := int64Param(
+	maxMessageSize, err := params.Int64Param(
 		parameters,
 		"max_message_size",
 		DefaultWebSocketMaxMessageSize,
@@ -53,7 +53,7 @@ func ValidateSource(
 		)
 	}
 
-	headers, err := stringMapParam(
+	headers, err := params.StringMapParam(
 		parameters,
 		"headers",
 	)
