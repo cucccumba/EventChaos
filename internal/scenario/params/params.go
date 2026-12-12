@@ -252,3 +252,23 @@ func Int64Param(
 		key,
 	)
 }
+
+func ListParam(
+	params map[string]any,
+	key string,
+) ([]any, error) {
+	value, exists := params[key]
+	if !exists {
+		return nil, nil
+	}
+
+	result, ok := value.([]any)
+	if !ok {
+		return nil, fmt.Errorf(
+			"%s must be a sequence",
+			key,
+		)
+	}
+
+	return result, nil
+}

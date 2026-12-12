@@ -44,6 +44,16 @@ func buildWebSocketSource(
 		}
 	}
 
+	initialization, err := buildWebSocketInitialization(
+		cfg.Initialization,
+	)
+	if err != nil {
+		return nil, nil, fmt.Errorf(
+			"build initialization: %w",
+			err,
+		)
+	}
+
 	options := websocket.Options{
 		URL:            cfg.URL,
 		MaxMessageSize: cfg.MaxMessageSize,
@@ -60,6 +70,8 @@ func buildWebSocketSource(
 			MaxAttempts:  cfg.Reconnect.MaxAttempts,
 			Jitter:       cfg.Reconnect.Jitter,
 		},
+
+		Initialization: initialization,
 	}
 
 	source, err := websocket.New(

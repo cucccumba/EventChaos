@@ -8,7 +8,7 @@ import (
 	"strings"
 
 	"github.com/cucccumba/eventchaos/internal/scenario/params"
-	tls_config "github.com/cucccumba/eventchaos/internal/scenario/tls"
+	tlsconfig "github.com/cucccumba/eventchaos/internal/scenario/tls"
 )
 
 var headerNamePattern = regexp.MustCompile(
@@ -27,6 +27,7 @@ func ValidateSource(
 		"initialization_timeout",
 		"reconnect",
 		"tls",
+		"initialization",
 	); err != nil {
 		return SourceConfig{}, err
 	}
@@ -114,7 +115,7 @@ func ValidateSource(
 		)
 	}
 
-	var tlsConfig *tls_config.Config
+	var tlsConfig *tlsconfig.Config
 
 	if _, exists := parameters["tls"]; exists {
 		tlsParams, err := params.MapParam(
@@ -138,7 +139,7 @@ func ValidateSource(
 			)
 		}
 
-		cfg, err := tls_config.Validate(tlsParams)
+		cfg, err := tlsconfig.Validate(tlsParams)
 		if err != nil {
 			return SourceConfig{}, fmt.Errorf(
 				"tls: %w", err,
@@ -146,6 +147,28 @@ func ValidateSource(
 		}
 
 		tlsConfig = &cfg
+	}
+
+	var initialization InitializationConfig
+
+	if _, exists := parameters["initialization"]; exists {
+		initParams, err := params.MapParam(
+			parameters,
+			"initialization",
+		)
+		if err != nil {
+			return SourceConfig{}, err
+		}
+
+		initialization, err = validateInitialization(
+			initParams,
+		)
+		if err != nil {
+			return SourceConfig{}, fmt.Errorf(
+				"initialization: %w",
+				err,
+			)
+		}
 	}
 
 	return SourceConfig{
@@ -156,6 +179,7 @@ func ValidateSource(
 		InitializationTimeout: initializationTimeout,
 		Reconnect:             reconnect,
 		TLS:                   tlsConfig,
+		Initialization:        initialization,
 	}, nil
 }
 
