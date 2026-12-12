@@ -2,6 +2,8 @@ package websocket
 
 import (
 	"time"
+
+	tls_config "github.com/cucccumba/eventchaos/internal/scenario/tls"
 )
 
 const (
@@ -26,6 +28,7 @@ type SourceConfig struct {
 	InitializationTimeout time.Duration
 
 	Reconnect ReconnectConfig
+	TLS       *tls_config.Config
 }
 
 type ReconnectConfig struct {

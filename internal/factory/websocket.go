@@ -2,12 +2,14 @@ package factory
 
 import (
 	"context"
+	"crypto/tls"
 	"fmt"
 	"net/http"
 
 	"github.com/cucccumba/eventchaos/internal/engine"
 	"github.com/cucccumba/eventchaos/internal/scenario"
 	"github.com/cucccumba/eventchaos/internal/source/websocket"
+	tlstransport "github.com/cucccumba/eventchaos/internal/transport/tls"
 )
 
 func buildWebSocketSource(
@@ -20,6 +22,28 @@ func buildWebSocketSource(
 		headers.Set(key, value)
 	}
 
+	var tlsConfig *tls.Config
+
+	if cfg.TLS != nil {
+		var err error
+
+		tlsConfig, err = tlstransport.NewConfig(
+			tlstransport.Options{
+				CAFile:             cfg.TLS.CAFile,
+				CertFile:           cfg.TLS.CertFile,
+				KeyFile:            cfg.TLS.KeyFile,
+				ServerName:         cfg.TLS.ServerName,
+				InsecureSkipVerify: cfg.TLS.InsecureSkipVerify,
+			},
+		)
+		if err != nil {
+			return nil, nil, fmt.Errorf(
+				"build TLS configuration: %w",
+				err,
+			)
+		}
+	}
+
 	options := websocket.Options{
 		URL:            cfg.URL,
 		MaxMessageSize: cfg.MaxMessageSize,
@@ -27,6 +51,7 @@ func buildWebSocketSource(
 
 		ConnectTimeout:        cfg.ConnectTimeout,
 		InitializationTimeout: cfg.InitializationTimeout,
+		TLSConfig:             tlsConfig,
 
 		Reconnect: websocket.ReconnectOptions{
 			Enabled:      cfg.Reconnect.Enabled,

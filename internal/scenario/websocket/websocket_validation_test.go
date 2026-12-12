@@ -147,6 +147,21 @@ func TestValidateWebSocketSourceInvalid(t *testing.T) {
 			wantErr: "reconnect: max_attempts must not be negative",
 		},
 		{
+			name:    "TLS with ws scheme",
+			params:  map[string]any{"tls": map[string]any{}},
+			wantErr: "TLS configuration requires wss scheme",
+		},
+		{
+			name:    "invalid TLS mapping",
+			params:  map[string]any{"url": "wss://localhost/events", "tls": true},
+			wantErr: "tls must be a mapping",
+		},
+		{
+			name:    "null TLS",
+			params:  map[string]any{"url": "wss://localhost/events", "tls": nil},
+			wantErr: "tls must be a mapping",
+		},
+		{
 			name: "unknown parameter",
 			params: map[string]any{
 				"unknown": true,
@@ -185,4 +200,31 @@ func TestValidateWebSocketSourceInvalid(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestValidateWebSocketSourceTLS(t *testing.T) {
+	const url = "wss://localhost/events"
+
+	t.Run("omitted", func(t *testing.T) {
+		cfg, err := ValidateSource(map[string]any{"url": url})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if cfg.TLS != nil {
+			t.Fatalf("expected nil TLS config, got %+v", cfg.TLS)
+		}
+	})
+
+	t.Run("configured", func(t *testing.T) {
+		cfg, err := ValidateSource(map[string]any{
+			"url": url,
+			"tls": map[string]any{"ca_file": "ca.pem"},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if cfg.TLS == nil || cfg.TLS.CAFile != "ca.pem" {
+			t.Fatalf("expected TLS config with ca_file ca.pem, got %+v", cfg.TLS)
+		}
+	})
 }

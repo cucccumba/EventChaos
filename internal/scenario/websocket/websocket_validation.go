@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/cucccumba/eventchaos/internal/scenario/params"
+	tls_config "github.com/cucccumba/eventchaos/internal/scenario/tls"
 )
 
 var headerNamePattern = regexp.MustCompile(
@@ -25,6 +26,7 @@ func ValidateSource(
 		"connect_timeout",
 		"initialization_timeout",
 		"reconnect",
+		"tls",
 	); err != nil {
 		return SourceConfig{}, err
 	}
@@ -112,6 +114,40 @@ func ValidateSource(
 		)
 	}
 
+	var tlsConfig *tls_config.Config
+
+	if _, exists := parameters["tls"]; exists {
+		tlsParams, err := params.MapParam(
+			parameters,
+			"tls",
+		)
+		if err != nil {
+			return SourceConfig{}, err
+		}
+
+		parsedURL, err := url.Parse(rawURL)
+		if err != nil {
+			return SourceConfig{}, errors.New(
+				"invalid websocket URL",
+			)
+		}
+
+		if parsedURL.Scheme != "wss" {
+			return SourceConfig{}, errors.New(
+				"TLS configuration requires wss scheme",
+			)
+		}
+
+		cfg, err := tls_config.Validate(tlsParams)
+		if err != nil {
+			return SourceConfig{}, fmt.Errorf(
+				"tls: %w", err,
+			)
+		}
+
+		tlsConfig = &cfg
+	}
+
 	return SourceConfig{
 		URL:                   rawURL,
 		MaxMessageSize:        maxMessageSize,
@@ -119,6 +155,7 @@ func ValidateSource(
 		ConnectTimeout:        connectTimeout,
 		InitializationTimeout: initializationTimeout,
 		Reconnect:             reconnect,
+		TLS:                   tlsConfig,
 	}, nil
 }
 
