@@ -1,0 +1,36 @@
+version: 1
+name: websocket-subscription
+description: Subscribe to a live event stream
+seed: 42
+
+source:
+  type: websocket
+  url: "${WS_URL}"
+
+  initialization:
+    max_pending_events: 1000
+    max_pending_bytes: 16777216
+
+    steps:
+      - message:
+          type: text
+          payload: '{"action":"subscribe"}'
+
+        response:
+          type: json
+          match:
+            - path: status
+              expected: "success"
+
+          reject:
+            - path: status
+              expected: "error"
+
+        response_timeout: 5s
+
+transforms:
+  - type: duplicate
+    probability: 0.2
+
+sink:
+  type: stdout

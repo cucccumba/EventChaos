@@ -1,0 +1,27 @@
+version: 1
+name: websocket-secure
+description: Connect to a secure WebSocket endpoint
+seed: 42
+
+source:
+  type: websocket
+  url: "${WS_URL}"
+
+  headers:
+    Authorization: "Bearer ${WS_TOKEN}"
+
+  tls:
+    ca_file: "${WS_CA_FILE:-}"
+    cert_file: "${WS_CERT_FILE:-}"
+    key_file: "${WS_KEY_FILE:-}"
+
+  reconnect:
+    enabled: true
+    max_attempts: 5
+
+transforms:
+  - type: duplicate
+    probability: 0.2
+
+sink:
+  type: stdout

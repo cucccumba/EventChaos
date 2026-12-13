@@ -66,6 +66,14 @@ source:
 
 Relative paths are resolved against the current working directory.
 
+### WebSocket
+
+EventChaos supports live WebSocket streams with custom
+headers, TLS, automatic reconnection, initialization
+messages, and response matchers.
+
+See [WebSocket Client Source](websocket.md).
+
 ## Sinks
 
 ### Standard Output
@@ -75,7 +83,11 @@ sink:
   type: stdout
 ```
 
-Events are written to standard output as JSONL.
+Events are written to standard output as raw payloads
+followed by a newline.
+
+JSON payloads can be consumed as JSONL when each payload
+contains a single JSON document without embedded newlines.
 
 ## Transformers
 

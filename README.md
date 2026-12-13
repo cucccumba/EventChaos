@@ -54,6 +54,7 @@ Currently supported transports:
 | Sources | Sinks |
 |---|---|
 | JSONL file | Standard output |
+| WebSocket Client | |
 
 ## Quick Start
 
@@ -107,6 +108,7 @@ See [Declarative Scenarios](docs/scenarios.md) to create custom chaos experiment
 | [Execution Metrics](docs/metrics.md) | Execution statistics and interpretation |
 | [Declarative Scenarios](docs/scenarios.md) | YAML scenario definitions and execution |
 | [Execution Reports](docs/reports.md) | Machine-readable reports and CI/CD integration |
+| [WebSocket](docs/websocket.md) | Live WebSocket streams, TLS, reconnection and initialization |
 | [Architecture](docs/architecture.md) | Internal design and component contracts |
 | [Roadmap](docs/roadmap.md) | Planned features and milestones |
 

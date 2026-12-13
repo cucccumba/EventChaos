@@ -1,0 +1,18 @@
+version: 1
+name: websocket-basic
+description: Inject disruptions into a live WebSocket stream
+seed: 42
+
+source:
+  type: websocket
+  url: "${WS_URL}"
+
+transforms:
+  - type: duplicate
+    probability: 0.2
+
+  - type: drop
+    probability: 0.05
+
+sink:
+  type: stdout

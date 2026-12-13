@@ -17,6 +17,16 @@ All notable changes to EventChaos will be documented in this file.
 - CLI commands for scenario execution and validation.
 - Machine-readable JSON execution reports.
 - Ready-to-use example scenarios.
+- Declarative WebSocket Client Source configuration.
+- Custom HTTP handshake headers.
+- Configurable connection and initialization timeouts.
+- Automatic reconnection with exponential backoff.
+- TLS and mutual TLS configuration.
+- Sequential WebSocket initialization steps.
+- Exact, contains, regex, and JSON response matchers.
+- Bounded buffering of events received during initialization.
+- WebSocket scenario examples and documentation.
+- End-to-end WebSocket scenario integration tests.
 
 ### Changed
 
