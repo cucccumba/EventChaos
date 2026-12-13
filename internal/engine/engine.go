@@ -2,7 +2,6 @@ package engine
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"io"
 	"time"
@@ -58,7 +57,7 @@ func (e *Engine) Run(
 
 		ev, err := e.source.Next(ctx)
 
-		if errors.Is(err, io.EOF) {
+		if err == io.EOF {
 			break
 		}
 

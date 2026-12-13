@@ -2,6 +2,8 @@ package websocket
 
 import (
 	"context"
+	"crypto/tls"
+	"crypto/x509"
 	"errors"
 	"fmt"
 	"io"
@@ -38,6 +40,15 @@ func isRetryable(err error) bool {
 		errors.Is(err, transport.ErrInitializationRejected) ||
 		errors.Is(err, transport.ErrPendingEventsLimit) ||
 		errors.Is(err, transport.ErrPendingBytesLimit) {
+		return false
+	}
+
+	var verification *tls.CertificateVerificationError
+	var unknownAuthority x509.UnknownAuthorityError
+	var hostname x509.HostnameError
+	var invalidCert x509.CertificateInvalidError
+	if errors.As(err, &verification) || errors.As(err, &unknownAuthority) ||
+		errors.As(err, &hostname) || errors.As(err, &invalidCert) {
 		return false
 	}
 

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -19,6 +20,7 @@ import (
 	ws "github.com/coder/websocket"
 
 	"github.com/cucccumba/eventchaos/internal/report"
+	sourcews "github.com/cucccumba/eventchaos/internal/source/websocket"
 	transport "github.com/cucccumba/eventchaos/internal/transport/websocket"
 )
 
@@ -317,5 +319,141 @@ func TestCLIWebSocketReconnect(t *testing.T) {
 	}
 	if connections.Load() != 2 || output.String() != "{\"id\":1}\n{\"id\":1}\n{\"id\":2}\n{\"id\":2}\n" {
 		t.Fatalf("got %d connections and output %q", connections.Load(), output.String())
+	}
+}
+
+func TestWebSocketReconnectExhausted(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	var attempts atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if attempts.Add(1) > 1 {
+			http.Error(w, "unavailable", http.StatusServiceUnavailable)
+			return
+		}
+		conn, err := ws.Accept(w, r, nil)
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		conn.Close(ws.StatusServiceRestart, "")
+	}))
+	defer server.Close()
+	source, err := sourcews.New(ctx, sourcews.Options{
+		URL: "ws" + strings.TrimPrefix(server.URL, "http"), MaxMessageSize: 1024,
+		Reconnect: sourcews.ReconnectOptions{
+			Enabled: true, InitialDelay: time.Millisecond, MaxDelay: time.Millisecond, MaxAttempts: 2,
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer source.Close()
+	_, err = source.Next(ctx)
+	if !errors.Is(err, ws.ErrBadStatus) || !strings.Contains(err.Error(), "reconnect attempts exhausted") {
+		t.Fatalf("expected exhausted retries wrapping handshake error, got %v", err)
+	}
+	if got := attempts.Load(); got != 3 {
+		t.Fatalf("got %d handshakes, want initial handshake plus two retries", got)
+	}
+}
+
+func TestWebSocketCloseDuringNext(t *testing.T) {
+	for _, phase := range []string{"read", "backoff"} {
+		t.Run(phase, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+			defer cancel()
+			ready := make(chan error, 1)
+			var attempts atomic.Int32
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				attempts.Add(1)
+				conn, err := ws.Accept(w, r, nil)
+				if err != nil {
+					ready <- err
+					return
+				}
+				defer conn.CloseNow()
+				closed := conn.CloseRead(ctx)
+				if phase == "read" {
+					// Receiving a pong requires Next to be reading.
+					ready <- conn.Ping(ctx)
+					<-closed.Done()
+					return
+				}
+				ready <- conn.Close(ws.StatusServiceRestart, "")
+			}))
+			defer server.Close()
+			source, err := sourcews.New(ctx, sourcews.Options{
+				URL: "ws" + strings.TrimPrefix(server.URL, "http"), MaxMessageSize: 1024,
+				Reconnect: sourcews.ReconnectOptions{
+					Enabled: true, InitialDelay: time.Hour, MaxDelay: time.Hour,
+				},
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer source.Close()
+			done := make(chan error, 1)
+			go func() {
+				_, err := source.Next(ctx)
+				done <- err
+			}()
+			select {
+			case err := <-ready:
+				if err != nil {
+					t.Fatal(err)
+				}
+			case <-ctx.Done():
+				t.Fatal(ctx.Err())
+			}
+			if phase == "backoff" {
+				// After the restart handshake, Next must stay pending in the retry delay.
+				select {
+				case err := <-done:
+					t.Fatalf("Next returned before Close: %v", err)
+				case <-time.After(20 * time.Millisecond):
+				}
+			}
+			if err := source.Close(); err != nil {
+				t.Fatal(err)
+			}
+			select {
+			case err := <-done:
+				if !errors.Is(err, context.Canceled) && !errors.Is(err, net.ErrClosed) {
+					t.Fatalf("expected interrupted Next, got %v", err)
+				}
+			case <-ctx.Done():
+				t.Fatal("Close did not unblock Next")
+			}
+			if got := attempts.Load(); got != 1 {
+				t.Fatalf("got %d handshakes, want one", got)
+			}
+		})
+	}
+}
+
+func TestWebSocketConnectionTimeout(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	started := make(chan struct{})
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		close(started)
+		<-r.Context().Done()
+	}))
+	defer server.Close()
+	source, err := sourcews.New(ctx, sourcews.Options{
+		URL: "ws" + strings.TrimPrefix(server.URL, "http"), MaxMessageSize: 1024,
+		ConnectTimeout: 100 * time.Millisecond,
+	})
+	if source != nil {
+		defer source.Close()
+	}
+	if !errors.Is(err, context.DeadlineExceeded) || ctx.Err() != nil {
+		t.Fatalf("expected connection timeout, got %v (parent context: %v)", err, ctx.Err())
+	}
+	select {
+	case <-started:
+	default:
+		t.Fatal("handshake never reached the server")
 	}
 }
