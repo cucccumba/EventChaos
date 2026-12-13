@@ -4,6 +4,13 @@ All notable changes to EventChaos will be documented in this file.
 
 ## [Unreleased]
 
+### Compatibility
+
+- Existing environment-based execution remains supported.
+- Legacy transformer ordering and seed derivation are preserved.
+
+## [0.1.0-alpha.2] - 2026-12-13
+
 ### Added
 
 - Versioned YAML scenario definitions.
@@ -51,11 +58,6 @@ All notable changes to EventChaos will be documented in this file.
 - Scenario runner initializes sinks before sources.
 - Sources are initialized only after sink readiness.
 - Component cleanup follows reverse initialization order.
-
-### Compatibility
-
-- Existing environment-based execution remains supported.
-- Legacy transformer ordering and seed derivation are preserved.
 
 ## [0.1.0-alpha.1] - 2026-12-08
 
