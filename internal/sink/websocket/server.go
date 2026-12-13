@@ -11,7 +11,19 @@ import (
 func (s *Sink) serve() {
 	defer close(s.serverDone)
 
-	err := s.server.Serve(s.listener)
+	var err error
+
+	if s.options.TLSConfig != nil {
+		err = s.server.ServeTLS(
+			s.listener,
+			"",
+			"",
+		)
+	} else {
+		err = s.server.Serve(
+			s.listener,
+		)
+	}
 
 	if err != nil &&
 		!errors.Is(err, http.ErrServerClosed) {

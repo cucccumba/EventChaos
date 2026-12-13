@@ -2,12 +2,9 @@ package websocket
 
 import (
 	"context"
-	"crypto/ed25519"
-	"crypto/rand"
 	"crypto/tls"
 	"crypto/x509"
 	"errors"
-	"math/big"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -15,6 +12,7 @@ import (
 	"time"
 
 	ws "github.com/coder/websocket"
+	"github.com/cucccumba/eventchaos/internal/testutil/tlsutil"
 )
 
 func newTLSTestServer(t *testing.T, clientCAs *x509.CertPool) *httptest.Server {
@@ -89,31 +87,10 @@ func TestSourceTLSInsecureSkipVerify(t *testing.T) {
 }
 
 func TestSourceMutualTLS(t *testing.T) {
-	public, private, err := ed25519.GenerateKey(rand.Reader)
-	if err != nil {
-		t.Fatal(err)
-	}
-	now := time.Now()
-	template := &x509.Certificate{
-		SerialNumber: big.NewInt(1),
-		NotBefore:    now.Add(-time.Hour),
-		NotAfter:     now.Add(time.Hour),
-		KeyUsage:     x509.KeyUsageDigitalSignature,
-		ExtKeyUsage:  []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth},
-	}
-	der, err := x509.CreateCertificate(rand.Reader, template, template, public, private)
-	if err != nil {
-		t.Fatal(err)
-	}
-	cert, err := x509.ParseCertificate(der)
-	if err != nil {
-		t.Fatal(err)
-	}
-	clientCAs := x509.NewCertPool()
-	clientCAs.AddCert(cert)
-	server := newTLSTestServer(t, clientCAs)
+	clientCert := tlsutil.NewCertificate(t, x509.ExtKeyUsageClientAuth)
+	server := newTLSTestServer(t, tlsutil.TrustPool(clientCert))
 	config := trustedServerConfig(server)
-	config.Certificates = []tls.Certificate{{Certificate: [][]byte{der}, PrivateKey: private}}
+	config.Certificates = []tls.Certificate{clientCert}
 	if err := dialTestTLS(t, server, config); err != nil {
 		t.Fatal(err)
 	}

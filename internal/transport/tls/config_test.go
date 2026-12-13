@@ -3,15 +3,14 @@ package tls
 import (
 	"bytes"
 	"crypto/ed25519"
-	"crypto/rand"
 	"crypto/x509"
 	"encoding/pem"
 	"errors"
-	"math/big"
 	"os"
 	"path/filepath"
 	"testing"
-	"time"
+
+	"github.com/cucccumba/eventchaos/internal/testutil/tlsutil"
 )
 
 func TestNewConfigDefaultSystemTrust(t *testing.T) {
@@ -67,45 +66,29 @@ func TestNewConfigCertificates(t *testing.T) {
 		}
 		return path
 	}
-	newKey := func(name string) (ed25519.PrivateKey, string) {
+	writeKey := func(name string, key any) string {
 		t.Helper()
-		_, key, err := ed25519.GenerateKey(rand.Reader)
-		if err != nil {
-			t.Fatal(err)
-		}
 		der, err := x509.MarshalPKCS8PrivateKey(key)
 		if err != nil {
 			t.Fatal(err)
 		}
-		return key, writePEM(name, "PRIVATE KEY", der)
+		return writePEM(name, "PRIVATE KEY", der)
 	}
 
-	key, keyPath := newKey("key.pem")
-	now := time.Now()
-	template := &x509.Certificate{
-		SerialNumber:          big.NewInt(1),
-		NotBefore:             now.Add(-time.Hour),
-		NotAfter:              now.Add(time.Hour),
-		IsCA:                  true,
-		BasicConstraintsValid: true,
-		KeyUsage:              x509.KeyUsageCertSign | x509.KeyUsageDigitalSignature,
-	}
-	der, err := x509.CreateCertificate(rand.Reader, template, template, key.Public(), key)
-	if err != nil {
-		t.Fatal(err)
-	}
+	fixture := tlsutil.NewCertificate(t, x509.ExtKeyUsageClientAuth)
+	der := fixture.Certificate[0]
 	certPath := writePEM("cert.pem", "CERTIFICATE", der)
+	keyPath := writeKey("key.pem", fixture.PrivateKey)
 
 	t.Run("custom CA loaded", func(t *testing.T) {
 		config, err := NewConfig(Options{CAFile: certPath})
 		if err != nil {
 			t.Fatal(err)
 		}
-		cert, err := x509.ParseCertificate(der)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if _, err := cert.Verify(x509.VerifyOptions{Roots: config.RootCAs}); err != nil {
+		if _, err := fixture.Leaf.Verify(x509.VerifyOptions{
+			Roots:     config.RootCAs,
+			KeyUsages: []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth},
+		}); err != nil {
 			t.Fatalf("custom CA is not trusted: %v", err)
 		}
 	})
@@ -122,12 +105,14 @@ func TestNewConfigCertificates(t *testing.T) {
 		if len(pair.Certificate) != 1 || !bytes.Equal(pair.Certificate[0], der) {
 			t.Error("client certificate differs from fixture")
 		}
-		if !key.Equal(pair.PrivateKey) {
+		key, ok := pair.PrivateKey.(ed25519.PrivateKey)
+		if !ok || !key.Equal(fixture.PrivateKey) {
 			t.Error("client private key differs from fixture")
 		}
 	})
 
-	_, otherPath := newKey("other-key.pem")
+	other := tlsutil.NewCertificate(t, x509.ExtKeyUsageClientAuth)
+	otherPath := writeKey("other-key.pem", other.PrivateKey)
 	t.Run("mismatched certificate and key", func(t *testing.T) {
 		if _, err := NewConfig(Options{CertFile: certPath, KeyFile: otherPath}); err == nil {
 			t.Error("accepted mismatched certificate and key")

@@ -57,9 +57,7 @@ func New(
 	}
 
 	if options.TLSConfig != nil {
-		return nil, fmt.Errorf(
-			"server TLS is not supported yet",
-		)
+		options.TLSConfig = options.TLSConfig.Clone()
 	}
 
 	options.OriginPatterns = append(
@@ -95,8 +93,12 @@ func New(
 	}
 
 	sink.server = &http.Server{
-		Handler:           http.HandlerFunc(sink.handleRequest),
+		Handler: http.HandlerFunc(
+			sink.handleRequest,
+		),
+
 		ReadHeaderTimeout: options.ReadHeaderTimeout,
+		TLSConfig:         options.TLSConfig,
 	}
 
 	go sink.serve()
@@ -106,6 +108,19 @@ func New(
 
 func (s *Sink) Addr() net.Addr {
 	return s.listener.Addr()
+}
+
+func (s *Sink) URL() string {
+	scheme := "ws"
+
+	if s.options.TLSConfig != nil {
+		scheme = "wss"
+	}
+
+	return scheme +
+		"://" +
+		s.Addr().String() +
+		s.options.Path
 }
 
 func (s *Sink) WaitForClient(

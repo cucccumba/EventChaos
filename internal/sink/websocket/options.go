@@ -9,6 +9,8 @@ import (
 	"time"
 
 	ws "github.com/coder/websocket"
+	tlstransport "github.com/cucccumba/eventchaos/internal/transport/tls"
+	transport "github.com/cucccumba/eventchaos/internal/transport/websocket"
 )
 
 type Options struct {
@@ -75,6 +77,18 @@ func (o Options) Validate() error {
 			"unsupported default websocket message type: %d",
 			o.DefaultMessageType,
 		)
+	}
+
+	if err := tlstransport.ValidateServerConfig(
+		o.TLSConfig,
+	); err != nil {
+		return fmt.Errorf("server TLS: %w", err)
+	}
+
+	if err := transport.ValidateOriginPatterns(
+		o.OriginPatterns,
+	); err != nil {
+		return err
 	}
 
 	return nil
