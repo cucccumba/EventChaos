@@ -38,9 +38,10 @@ type Sink struct {
 	serverErr error
 	clientErr error
 
-	clientReady chan struct{}
-	serverDone  chan struct{}
-	done        chan struct{}
+	clientReady  chan struct{}
+	clientErrors chan error
+	serverDone   chan struct{}
+	done         chan struct{}
 
 	workers sync.WaitGroup
 
@@ -85,11 +86,12 @@ func New(
 	}
 
 	sink := &Sink{
-		options:     options,
-		listener:    listener,
-		clientReady: make(chan struct{}),
-		serverDone:  make(chan struct{}),
-		done:        make(chan struct{}),
+		options:      options,
+		listener:     listener,
+		clientReady:  make(chan struct{}),
+		clientErrors: make(chan error, 1),
+		serverDone:   make(chan struct{}),
+		done:         make(chan struct{}),
 	}
 
 	sink.server = &http.Server{

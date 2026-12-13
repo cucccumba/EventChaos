@@ -21,6 +21,11 @@ func (s *Sink) readLoop(conn *ws.Conn) {
 	}
 }
 
+// ClientErrors delivers the first client failure, even if it precedes the receiver.
+func (s *Sink) ClientErrors() <-chan error {
+	return s.clientErrors
+}
+
 func (s *Sink) setClientError(err error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -34,6 +39,7 @@ func (s *Sink) setClientError(err error) {
 		ErrClientDisconnected,
 		err,
 	)
+	s.clientErrors <- s.clientErr
 }
 
 func (s *Sink) activeConnection() (*ws.Conn, error) {

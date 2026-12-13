@@ -16,6 +16,7 @@ import (
 	ws "github.com/coder/websocket"
 
 	"github.com/cucccumba/eventchaos/internal/scenario"
+	wssink "github.com/cucccumba/eventchaos/internal/sink/websocket"
 	"github.com/cucccumba/eventchaos/internal/testutil/wsutil"
 )
 
@@ -359,6 +360,53 @@ func TestExecuteSourceStartsAfterSinkReady(t *testing.T) {
 	}
 	if result := waitExecution(t, ctx, execution); result.Err != nil {
 		t.Fatal(result.Err)
+	}
+}
+
+func TestExecuteDownstreamDisconnectWhileUpstreamIdle(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		conn, err := ws.Accept(w, r, nil)
+		if err != nil {
+			t.Errorf("accept upstream: %v", err)
+			return
+		}
+		defer conn.CloseNow()
+		if err := conn.Write(ctx, ws.MessageText, []byte("{}")); err != nil {
+			t.Errorf("write upstream event: %v", err)
+			return
+		}
+		// Keep the source open and idle until the runner closes its connection.
+		_, _, _ = conn.Read(ctx)
+	}))
+	defer upstream.Close()
+
+	definition, url := webSocketSinkScenario(t, "")
+	definition.Source = scenario.ComponentConfig{
+		Type:   "websocket",
+		Params: map[string]any{"url": "ws" + strings.TrimPrefix(upstream.URL, "http")},
+	}
+	execution := executeAsync(ctx, definition)
+	conn, err := wsutil.DialWhenReady(ctx, url, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.CloseNow()
+	if _, _, err := conn.Read(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := conn.CloseNow(); err != nil {
+		t.Fatal(err)
+	}
+
+	result := waitExecution(t, ctx, execution)
+	if !errors.Is(result.Err, wssink.ErrClientDisconnected) {
+		t.Fatalf("expected downstream disconnect, got %v", result.Err)
+	}
+	if result.Result.Stats.PublishedEvents != 1 {
+		t.Fatalf("expected one published event, got %+v", result.Result.Stats)
 	}
 }
 

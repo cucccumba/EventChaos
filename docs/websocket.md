@@ -320,7 +320,7 @@ Publishing is synchronous. When network buffers become saturated, backpressure p
 
 Incoming application messages are read and discarded. WebSocket control frames are handled by the connection.
 
-Client disconnection is detected in the background. Subsequent publishing operations fail.
+If the downstream client disconnects, the runner cancels the scenario and reports the disconnect, even while the WebSocket source is waiting for an event or retrying its connection.
 
 Automatic downstream reconnection, broadcasting, message replay, and application-level delivery acknowledgements are not supported.
 
@@ -420,7 +420,5 @@ This configuration implements a unidirectional event relay, not a transparent bi
 - One downstream WebSocket client per sink lifetime.
 - No downstream reconnection or message replay.
 - No application-level delivery acknowledgements.
-- Downstream disconnection does not immediately interrupt
-  a blocked upstream read.
 
 See [Declarative Scenarios](scenarios.md) for general scenario configuration and [Execution Reports](reports.md) for structured execution results.

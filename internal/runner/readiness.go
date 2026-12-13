@@ -10,6 +10,10 @@ type clientWaiter interface {
 	WaitForClient(ctx context.Context) error
 }
 
+type clientErrorReporter interface {
+	ClientErrors() <-chan error
+}
+
 func waitForSink(
 	ctx context.Context,
 	sink engine.Sink,

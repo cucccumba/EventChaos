@@ -100,6 +100,20 @@ func Execute(
 		)
 	}
 
+	if reporter, ok := sink.(clientErrorReporter); ok {
+		var cancel context.CancelCauseFunc
+		ctx, cancel = context.WithCancelCause(ctx)
+		defer cancel(nil)
+
+		go func() {
+			select {
+			case err := <-reporter.ClientErrors():
+				cancel(err)
+			case <-ctx.Done():
+			}
+		}()
+	}
+
 	source, closeSource, err := factory.BuildSource(
 		ctx,
 		cfg.Source,
@@ -107,7 +121,7 @@ func Execute(
 	if err != nil {
 		return result, fmt.Errorf(
 			"build source: %w",
-			err,
+			executionError(ctx, err),
 		)
 	}
 
@@ -131,7 +145,14 @@ func Execute(
 
 	result.Stats, err = executor.Run(ctx)
 
-	return result, err
+	return result, executionError(ctx, err)
+}
+
+func executionError(ctx context.Context, err error) error {
+	if ctx.Err() != nil && errors.Is(err, context.Canceled) {
+		return context.Cause(ctx)
+	}
+	return err
 }
 
 func joinCleanupError(
