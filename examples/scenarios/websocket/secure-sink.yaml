@@ -1,0 +1,21 @@
+version: 1
+name: secure-websocket-sink
+description: Deliver recorded events over secure WebSocket
+seed: 42
+
+source:
+  type: jsonl
+  path: examples/events.jsonl
+
+transforms:
+  - type: duplicate
+    probability: 0.2
+
+sink:
+  type: websocket
+  listen_address: "127.0.0.1:8443"
+  path: /events
+
+  tls:
+    cert_file: "${WS_SERVER_CERT}"
+    key_file: "${WS_SERVER_KEY}"

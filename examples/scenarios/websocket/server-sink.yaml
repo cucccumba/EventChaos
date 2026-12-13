@@ -1,0 +1,18 @@
+version: 1
+name: websocket-server-sink
+description: Deliver duplicated recorded events to a WebSocket client
+seed: 42
+
+source:
+  type: jsonl
+  path: examples/events.jsonl
+
+transforms:
+  - type: duplicate
+    probability: 1.0
+
+sink:
+  type: websocket
+  listen_address: "127.0.0.1:8080"
+  path: /events
+  accept_timeout: 60s

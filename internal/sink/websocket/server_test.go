@@ -50,7 +50,7 @@ func TestSinkAcceptClient(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer conn.CloseNow()
+	defer conn.Close(ws.StatusNormalClosure, "")
 
 	if err := sink.WaitForClient(ctx); err != nil {
 		t.Fatal(err)
@@ -70,7 +70,7 @@ func TestSinkRejectSecondClient(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer first.CloseNow()
+	defer first.Close(ws.StatusNormalClosure, "")
 
 	if err := sink.WaitForClient(ctx); err != nil {
 		t.Fatal(err)
@@ -235,7 +235,7 @@ func TestSinkFailedHandshake(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer conn.CloseNow()
+	defer conn.Close(ws.StatusNormalClosure, "")
 	if err := sink.WaitForClient(ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -266,7 +266,7 @@ func TestSinkConcurrentClients(t *testing.T) {
 	for range clients {
 		r := <-results
 		if r.err == nil {
-			defer r.conn.CloseNow()
+			defer r.conn.Close(ws.StatusNormalClosure, "")
 			accepted++
 		} else if r.resp == nil || r.resp.StatusCode != http.StatusConflict {
 			t.Errorf("expected HTTP 409, got response %v, error %v", r.resp, r.err)
@@ -307,7 +307,7 @@ func TestSinkCloseConnection(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer conn.CloseNow()
+	defer conn.Close(ws.StatusNormalClosure, "")
 	if err := sink.WaitForClient(ctx); err != nil {
 		t.Fatal(err)
 	}

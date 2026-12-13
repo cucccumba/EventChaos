@@ -72,7 +72,7 @@ EventChaos supports live WebSocket streams with custom
 headers, TLS, automatic reconnection, initialization
 messages, and response matchers.
 
-See [WebSocket Client Source](websocket.md).
+See [WebSocket Integration](websocket.md).
 
 ## Sinks
 
@@ -88,6 +88,27 @@ followed by a newline.
 
 JSON payloads can be consumed as JSONL when each payload
 contains a single JSON document without embedded newlines.
+
+### WebSocket
+
+The WebSocket Server Sink delivers transformed events
+to a connected downstream WebSocket client.
+
+```yaml
+sink:
+  type: websocket
+  listen_address: "127.0.0.1:8080"
+  path: /events
+```
+
+The sink waits for a downstream connection before the
+scenario initializes its source.
+
+Text and binary messages, TLS, mutual TLS, configurable
+timeouts, and origin validation are supported.
+
+See [WebSocket Integration](websocket.md) for configuration
+parameters and connection lifecycle details.
 
 ## Transformers
 

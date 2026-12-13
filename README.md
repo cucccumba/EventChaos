@@ -28,6 +28,10 @@ Test how your application behaves when events are duplicated, lost, reordered, o
 - **Composable pipelines** — configure transformer order and reuse transformer types.
 - **Environment substitution** — parameterize scenarios for different environments.
 - **Execution reports** — generate machine-readable JSON reports for CI/CD integration.
+- **WebSocket integration** — apply chaos transformations
+  to live event streams and deliver events to WebSocket clients.
+- **Secure connections** — TLS and mutual TLS support
+  for WebSocket sources and sinks.
 
 ## How it works
 
@@ -54,7 +58,7 @@ Currently supported transports:
 | Sources | Sinks |
 |---|---|
 | JSONL file | Standard output |
-| WebSocket Client | |
+| WebSocket Client | WebSocket Server |
 
 ## Quick Start
 
@@ -98,6 +102,22 @@ go run ./cmd/eventchaos help
 ```
 
 See [Declarative Scenarios](docs/scenarios.md) to create custom chaos experiments.
+
+### WebSocket Output
+
+Stream transformed events to an application over WebSocket:
+
+```bash
+go run ./cmd/eventchaos run examples/scenarios/websocket/server-sink.yaml
+```
+
+Connect your application or a WebSocket client to
+`ws://127.0.0.1:8080/events`.
+
+EventChaos waits for the connection before processing events.
+
+See [WebSocket Integration](docs/websocket.md) for live
+streams, secure connections, and relay scenarios.
 
 ## Documentation
 

@@ -167,3 +167,31 @@ func TestBuildWebSocketSinkDoesNotWait(t *testing.T) {
 		t.Fatalf("building sink without a client exceeded deadline: %v", err)
 	}
 }
+
+func TestWebSocketSinkDefaultsConsistency(t *testing.T) {
+	cfg, err := wsconfig.ValidateSink(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	defaults := wssink.DefaultOptions()
+
+	messageType, err := buildDefaultMessageType(
+		cfg.DefaultMessageType,
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if cfg.ListenAddress != defaults.ListenAddress ||
+		cfg.Path != defaults.Path ||
+		cfg.AcceptTimeout != defaults.AcceptTimeout ||
+		cfg.WriteTimeout != defaults.WriteTimeout ||
+		cfg.ReadHeaderTimeout != defaults.ReadHeaderTimeout ||
+		cfg.MaxIncomingMessageSize != defaults.MaxIncomingMessageSize ||
+		messageType != defaults.DefaultMessageType {
+		t.Fatal(
+			"scenario defaults differ from runtime defaults",
+		)
+	}
+}

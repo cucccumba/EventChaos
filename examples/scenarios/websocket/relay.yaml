@@ -1,0 +1,16 @@
+version: 1
+name: websocket-relay-integration
+seed: 42
+
+source:
+  type: websocket
+  url: "${TEST_UPSTREAM_URL}"
+
+transforms:
+  - type: duplicate
+    probability: 1.0
+
+sink:
+  type: websocket
+  listen_address: "${TEST_DOWNSTREAM_ADDRESS}"
+  path: /events

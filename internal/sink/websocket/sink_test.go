@@ -36,7 +36,7 @@ func newConnectedTestSink(
 	}
 
 	t.Cleanup(func() {
-		_ = conn.CloseNow()
+		_ = conn.Close(ws.StatusNormalClosure, "")
 	})
 
 	if err := sink.WaitForClient(ctx); err != nil {

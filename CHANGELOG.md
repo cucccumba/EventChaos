@@ -27,12 +27,25 @@ All notable changes to EventChaos will be documented in this file.
 - Bounded buffering of events received during initialization.
 - WebSocket scenario examples and documentation.
 - End-to-end WebSocket scenario integration tests.
+- Declarative WebSocket Server Sink configuration.
+- Single-client WebSocket server with synchronous publishing.
+- Text and binary WebSocket message type preservation.
+- Configurable client acceptance and message write timeouts.
+- WebSocket server TLS and mutual TLS authentication.
+- Configurable WebSocket origin validation.
+- Downstream connection lifecycle management.
+- Graceful WebSocket connection shutdown.
+- Unidirectional WebSocket relay scenarios.
+- WebSocket Server Sink examples and integration tests.
 
 ### Changed
 
 - YAML scenarios are now the primary configuration method.
 - Execution diagnostics include transformer indices.
 - Shared `.env` loading for YAML and legacy configuration.
+- Scenario runner initializes sinks before sources.
+- Sources are initialized only after sink readiness.
+- Component cleanup follows reverse initialization order.
 
 ### Compatibility
 

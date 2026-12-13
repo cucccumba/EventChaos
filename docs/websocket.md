@@ -1,6 +1,10 @@
-# WebSocket Client Source
+# WebSocket Integration
 
-EventChaos supports live WebSocket event streams as an input source for declarative chaos scenarios.
+EventChaos supports live WebSocket streams through standalone
+WebSocket Client Sources and WebSocket Server Sinks.
+
+Both components can be combined with other event sources,
+sinks, and chaos transformers in declarative scenarios.
 
 ## Quick Start
 
@@ -243,14 +247,180 @@ A normal server closure completes scenario execution. Retryable connection failu
 
 Canceling the execution context terminates the scenario.
 
+## WebSocket Server Sink
+
+The WebSocket Server Sink exposes an endpoint that downstream applications can connect to in order to receive transformed events.
+
+EventChaos acts as a WebSocket server, while the application under test acts as a WebSocket client.
+
+### Quick Start
+
+```yaml
+version: 1
+name: websocket-output
+seed: 42
+
+source:
+  type: jsonl
+  path: examples/events.jsonl
+
+transforms:
+  - type: duplicate
+    probability: 1.0
+
+sink:
+  type: websocket
+  listen_address: "127.0.0.1:8080"
+  path: /events
+```
+
+Run the scenario:
+
+```bash
+eventchaos run examples/scenarios/websocket/server-sink.yaml
+```
+
+Connect a WebSocket client to `ws://127.0.0.1:8080/events`.
+
+EventChaos waits for the downstream client before initializing the source and processing events.
+
+### Sink Configuration
+
+| Parameter | Default | Description |
+|---|---|---|
+| `listen_address` | `127.0.0.1:8080` | TCP listener address. |
+| `path` | `/events` | WebSocket endpoint path. |
+| `accept_timeout` | `30s` | Maximum time to wait for the downstream client. |
+| `write_timeout` | `10s` | Maximum duration of a message write. |
+| `read_header_timeout` | `5s` | HTTP header and TLS handshake timeout. |
+| `max_incoming_message_size` | `16384` | Maximum incoming application message size in bytes. |
+| `default_message_type` | `text` | Message type used when WebSocket metadata is absent. |
+| `origin_patterns` | Empty | Additional allowed WebSocket origins. |
+| `tls` | Optional | Server TLS configuration. |
+
+Setting `accept_timeout` or `write_timeout` to `0s` disables the corresponding timeout.
+
+### Message Types
+
+WebSocket messages retain their original text or binary type when forwarded from a WebSocket Source.
+
+Events without WebSocket message type metadata use `default_message_type`.
+
+Supported message types are `text` and `binary`.
+
+Text messages must contain valid UTF-8. Binary messages preserve their raw payload without additional encoding.
+
+### Connection Lifecycle
+
+The WebSocket Server Sink accepts one downstream client during its lifetime.
+
+Additional connection attempts are rejected with HTTP 409 Conflict.
+
+Publishing is synchronous. When network buffers become saturated, backpressure propagates through the transformation pipeline.
+
+Incoming application messages are read and discarded. WebSocket control frames are handled by the connection.
+
+Client disconnection is detected in the background. Subsequent publishing operations fail.
+
+Automatic downstream reconnection, broadcasting, message replay, and application-level delivery acknowledgements are not supported.
+
+Normal scenario completion attempts a graceful WebSocket close handshake.
+
+### Server TLS
+
+Providing the `tls` section enables secure WebSocket connections using `wss://`.
+
+```yaml
+sink:
+  type: websocket
+  listen_address: "127.0.0.1:8443"
+  path: /events
+
+  tls:
+    cert_file: certificates/server.pem
+    key_file: certificates/server-key.pem
+```
+
+### Mutual TLS
+
+Mutual TLS requires downstream clients to present a certificate trusted by the configured client CA pool.
+
+```yaml
+tls:
+  cert_file: certificates/server.pem
+  key_file: certificates/server-key.pem
+  require_client_cert: true
+  client_ca_file: certificates/client-ca.pem
+```
+
+| Parameter | Description |
+|---|---|
+| `cert_file` | Server certificate in PEM format. Required when TLS is enabled. |
+| `key_file` | Server private key. Required when TLS is enabled. |
+| `require_client_cert` | Require and verify client certificates. Defaults to `false`. |
+| `client_ca_file` | Explicitly trusted client certificates or CA certificates. Required for mutual TLS. |
+
+Certificate files are loaded during component initialization, not scenario validation.
+
+### Origin Validation
+
+Additional WebSocket origins may be permitted using origin patterns:
+
+```yaml
+origin_patterns:
+  - "app.example.com"
+  - "*.internal.example.com"
+```
+
+By default, the standard WebSocket origin validation policy applies.
+
+Origin validation is not a substitute for client authentication. Use mutual TLS when downstream client authentication is required.
+
+The default listener is restricted to loopback access. Binding to external interfaces should be done only when remote access is required.
+
+## WebSocket Relay
+
+Combining a WebSocket Client Source with a WebSocket Server Sink allows EventChaos to apply chaos transformations to live event streams.
+
+```yaml
+version: 1
+name: websocket-relay
+seed: 42
+
+source:
+  type: websocket
+  url: "${WS_URL}"
+
+transforms:
+  - type: duplicate
+    probability: 0.2
+
+  - type: reorder
+    window: 5
+
+sink:
+  type: websocket
+  listen_address: "127.0.0.1:8080"
+  path: /events
+```
+
+The downstream client must connect before EventChaos establishes the upstream connection.
+
+This configuration implements a unidirectional event relay, not a transparent bidirectional proxy. Downstream application messages are not forwarded to the upstream server. Upstream authentication and subscription messages must be configured through the WebSocket Source.
+
 ## Current Limitations
 
-- Standalone WebSocket Client Source only.
 - No transparent session restoration.
 - No dynamic credential refresh.
 - No extraction of response values into subsequent initialization steps.
 - No time-based flushing for reorder buffers.
 - No configurable scenario execution limits.
 - Standard output writes raw event payloads followed by a newline. Non-JSON or binary messages are not guaranteed to produce valid JSONL.
+- No bidirectional WebSocket proxy.
+- One downstream WebSocket client per sink lifetime.
+- No downstream reconnection or message replay.
+- No application-level delivery acknowledgements.
+- Downstream disconnection does not immediately interrupt
+  a blocked upstream read.
 
 See [Declarative Scenarios](scenarios.md) for general scenario configuration and [Execution Reports](reports.md) for structured execution results.

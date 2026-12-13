@@ -24,17 +24,19 @@ EventChaos aims to become a transport-agnostic chaos testing toolkit for recorde
 
 ## M3 — WebSocket Integration
 
-**Status: Planned**
+**Status: In Progress**
 
-- WebSocket Client Source.
-- WebSocket Server Sink.
-- Bidirectional WebSocket Chaos Proxy.
-- Custom headers and authentication.
-- Initial subscription messages.
-- Automatic reconnection with exponential backoff for standalone sources.
-- Connection lifecycle management.
-- Scenario execution limits.
-- Time-based flushing of buffered events.
+- [x] WebSocket Client Source.
+- [x] WebSocket Server Sink.
+- [ ] Bidirectional WebSocket Chaos Proxy.
+- [x] Custom headers and upstream authentication.
+- [x] Initial subscription messages.
+- [x] Automatic reconnection with exponential backoff
+  for standalone sources.
+- [x] TLS and mutual TLS for sources and sinks.
+- [ ] Extended scenario connection lifecycle management.
+- [ ] Scenario execution limits.
+- [ ] Time-based flushing of buffered events.
 
 ## M4 — Declarative Scenarios
 

@@ -3,7 +3,10 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/tls"
+	"crypto/x509"
 	"encoding/json"
+	"encoding/pem"
 	"errors"
 	"fmt"
 	"io"
@@ -21,6 +24,8 @@ import (
 
 	"github.com/cucccumba/eventchaos/internal/report"
 	sourcews "github.com/cucccumba/eventchaos/internal/source/websocket"
+	"github.com/cucccumba/eventchaos/internal/testutil/tlsutil"
+	"github.com/cucccumba/eventchaos/internal/testutil/wsutil"
 	transport "github.com/cucccumba/eventchaos/internal/transport/websocket"
 )
 
@@ -455,5 +460,381 @@ func TestWebSocketConnectionTimeout(t *testing.T) {
 	case <-started:
 	default:
 		t.Fatal("handshake never reached the server")
+	}
+}
+
+func TestCLIWebSocketSinkScenario(t *testing.T) {
+	ctx, cancel := context.WithTimeout(
+		t.Context(),
+		10*time.Second,
+	)
+	defer cancel()
+
+	eventsPath := filepath.Join(
+		t.TempDir(), "events.jsonl",
+	)
+
+	if err := os.WriteFile(
+		eventsPath,
+		[]byte("{\"id\":1}\n{\"id\":2}\n"),
+		0600,
+	); err != nil {
+		t.Fatal(err)
+	}
+
+	address, err := wsutil.FreeAddress()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	path := writeScenarioFile(t, fmt.Sprintf(`
+version: 1
+name: websocket-sink-integration
+seed: 42
+
+source:
+  type: jsonl
+  path: %q
+
+transforms:
+  - type: duplicate
+    probability: 1.0
+
+sink:
+  type: websocket
+  listen_address: %q
+  path: /events
+  accept_timeout: 3s
+`, eventsPath, address))
+
+	reportPath := filepath.Join(
+		t.TempDir(),
+		"report.json",
+	)
+
+	var stdout bytes.Buffer
+	var stderr bytes.Buffer
+
+	finished := make(chan error, 1)
+
+	go func() {
+		finished <- runCLI(
+			ctx,
+			[]string{
+				"run",
+				path,
+				"--report",
+				reportPath,
+			},
+			&stdout,
+			&stderr,
+		)
+	}()
+
+	conn, err := wsutil.DialWhenReady(
+		ctx,
+		"ws://"+address+"/events",
+		nil,
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.CloseNow()
+
+	for _, want := range []string{
+		`{"id":1}`,
+		`{"id":1}`,
+		`{"id":2}`,
+		`{"id":2}`,
+	} {
+		kind, payload, err := conn.Read(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if kind != ws.MessageText ||
+			string(payload) != want {
+			t.Fatalf(
+				"unexpected message: %v %q",
+				kind, payload,
+			)
+		}
+	}
+
+	_, _, err = conn.Read(ctx)
+
+	if ws.CloseStatus(err) != ws.StatusNormalClosure {
+		t.Fatalf(
+			"expected normal closure, got %v",
+			err,
+		)
+	}
+
+	select {
+	case err := <-finished:
+		if err != nil {
+			t.Fatal(err)
+		}
+
+	case <-ctx.Done():
+		t.Fatal("CLI did not finish")
+	}
+
+	if stdout.Len() != 0 {
+		t.Fatal("unexpected stdout events")
+	}
+
+	data, err := os.ReadFile(reportPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var result report.ExecutionReport
+
+	if err := json.Unmarshal(
+		data, &result,
+	); err != nil {
+		t.Fatal(err)
+	}
+
+	if result.Status != report.StatusSuccess {
+		t.Fatalf(
+			"unexpected status: %s",
+			result.Status,
+		)
+	}
+
+	if result.Stats.InputEvents != 2 ||
+		result.Stats.PublishedEvents != 4 {
+		t.Fatalf(
+			"unexpected execution stats: %+v",
+			result.Stats,
+		)
+	}
+}
+
+func TestCLIWebSocketRelay(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+
+	messages := []struct {
+		kind    ws.MessageType
+		payload []byte
+	}{
+		{ws.MessageText, []byte(`{"id": 1}`)},
+		{ws.MessageBinary, []byte{0xff, 0x00, 0x80}},
+		{ws.MessageText, []byte("last\n")},
+	}
+
+	upstreamDone := make(chan error, 1)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		conn, err := ws.Accept(w, r, nil)
+		if err != nil {
+			upstreamDone <- err
+			return
+		}
+		defer conn.CloseNow()
+
+		for _, msg := range messages {
+			if err := conn.Write(ctx, msg.kind, msg.payload); err != nil {
+				upstreamDone <- err
+				return
+			}
+		}
+		upstreamDone <- conn.Close(ws.StatusNormalClosure, "")
+	}))
+	defer server.Close()
+
+	address, err := wsutil.FreeAddress()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("TEST_UPSTREAM_URL", "ws"+strings.TrimPrefix(server.URL, "http"))
+	t.Setenv("TEST_DOWNSTREAM_ADDRESS", address)
+
+	path := filepath.Join("..", "..", "examples", "scenarios", "websocket", "relay.yaml")
+	reportPath := filepath.Join(t.TempDir(), "report.json")
+	finished := make(chan error, 1)
+	go func() {
+		finished <- runCLI(ctx, []string{"run", path, "--report", reportPath}, io.Discard, io.Discard)
+	}()
+
+	conn, err := wsutil.DialWhenReady(ctx, "ws://"+address+"/events", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.CloseNow()
+
+	for i, want := range messages {
+		for copyIndex := range 2 {
+			kind, payload, err := conn.Read(ctx)
+			if err != nil {
+				t.Fatalf("read message %d copy %d: %v", i, copyIndex, err)
+			}
+			if kind != want.kind || !bytes.Equal(payload, want.payload) {
+				t.Fatalf("message %d copy %d: got %v %q, want %v %q", i, copyIndex, kind, payload, want.kind, want.payload)
+			}
+		}
+	}
+	if _, _, err := conn.Read(ctx); ws.CloseStatus(err) != ws.StatusNormalClosure {
+		t.Fatalf("expected normal downstream closure, got %v", err)
+	}
+
+	select {
+	case err := <-upstreamDone:
+		if err != nil {
+			t.Fatalf("upstream: %v", err)
+		}
+	case <-ctx.Done():
+		t.Fatal("upstream did not finish")
+	}
+	select {
+	case err := <-finished:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-ctx.Done():
+		t.Fatal("CLI did not finish")
+	}
+	result := readExecutionReport(t, reportPath)
+	if result.Status != report.StatusSuccess || result.Stats.InputEvents != 3 || result.Stats.PublishedEvents != 6 {
+		t.Fatalf("unexpected relay report: status %s, stats %+v", result.Status, result.Stats)
+	}
+}
+
+func writeWebSocketSinkScenario(t *testing.T, address, options string) string {
+	t.Helper()
+	events := filepath.Join(t.TempDir(), "events.jsonl")
+	if err := os.WriteFile(events, []byte("{\"id\":1}\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	return writeScenarioFile(t, fmt.Sprintf(`version: 1
+name: websocket-sink
+source:
+  type: jsonl
+  path: %q
+sink:
+  type: websocket
+  listen_address: %q
+  path: /events
+%s
+`, events, address, options))
+}
+
+func TestCLIWebSocketSecureSink(t *testing.T) {
+	testCLIWebSocketTLSSink(t, false)
+}
+
+func TestCLIWebSocketMutualTLSSink(t *testing.T) {
+	testCLIWebSocketTLSSink(t, true)
+}
+
+func testCLIWebSocketTLSSink(t *testing.T, mutual bool) {
+	t.Helper()
+	dir := t.TempDir()
+	writePEM := func(name, kind string, der []byte) string {
+		t.Helper()
+		path := filepath.Join(dir, name)
+		if err := os.WriteFile(path, pem.EncodeToMemory(&pem.Block{Type: kind, Bytes: der}), 0600); err != nil {
+			t.Fatal(err)
+		}
+		return path
+	}
+	server := tlsutil.NewCertificate(t, x509.ExtKeyUsageServerAuth)
+	key, err := x509.MarshalPKCS8PrivateKey(server.PrivateKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	options := fmt.Sprintf("  tls:\n    cert_file: %q\n    key_file: %q\n",
+		writePEM("server.pem", "CERTIFICATE", server.Leaf.Raw), writePEM("server.key", "PRIVATE KEY", key))
+	clientConfig := &tls.Config{RootCAs: tlsutil.TrustPool(server)}
+	if mutual {
+		client := tlsutil.NewCertificate(t, x509.ExtKeyUsageClientAuth)
+		options += fmt.Sprintf("    require_client_cert: true\n    client_ca_file: %q\n",
+			writePEM("client.pem", "CERTIFICATE", client.Leaf.Raw))
+		clientConfig.Certificates = []tls.Certificate{client}
+	}
+	address, err := wsutil.FreeAddress()
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := writeWebSocketSinkScenario(t, address, options)
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	done := make(chan error, 1)
+	go func() {
+		done <- runCLI(ctx, []string{"run", path}, io.Discard, io.Discard)
+	}()
+	dial := func(config *tls.Config) (*ws.Conn, error) {
+		return wsutil.DialWhenReady(ctx, "wss://"+address+"/events", &ws.DialOptions{
+			HTTPClient: &http.Client{Transport: &http.Transport{TLSClientConfig: config}},
+		})
+	}
+	if mutual {
+		if conn, err := dial(&tls.Config{RootCAs: clientConfig.RootCAs}); err == nil {
+			conn.CloseNow()
+			t.Fatal("sink accepted a client without a certificate")
+		}
+	}
+	conn, err := dial(clientConfig)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.CloseNow()
+	kind, payload, err := conn.Read(ctx)
+	if err != nil || kind != ws.MessageText || string(payload) != `{"id":1}` {
+		t.Fatalf("read event: got %v %q, error %v", kind, payload, err)
+	}
+	if _, _, err := conn.Read(ctx); ws.CloseStatus(err) != ws.StatusNormalClosure {
+		t.Fatalf("expected normal closure, got %v", err)
+	}
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+}
+
+func TestCLIWebSocketSinkInvalidTLS(t *testing.T) {
+	dir := t.TempDir()
+	path := writeWebSocketSinkScenario(t, "127.0.0.1:0", fmt.Sprintf(
+		"  tls:\n    cert_file: %q\n    key_file: %q", filepath.Join(dir, "missing.pem"), filepath.Join(dir, "missing.key")))
+	err := runCLI(t.Context(), []string{"run", path}, io.Discard, io.Discard)
+	if !errors.Is(err, os.ErrNotExist) || !strings.Contains(err.Error(), "load server certificate") {
+		t.Fatalf("expected missing server certificate error, got %v", err)
+	}
+}
+
+func TestCLIWebSocketSinkAcceptTimeout(t *testing.T) {
+	path := writeWebSocketSinkScenario(t, "127.0.0.1:0", "  accept_timeout: 50ms")
+	reportPath := filepath.Join(t.TempDir(), "report.json")
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	err := runCLI(ctx, []string{"run", path, "--report", reportPath}, io.Discard, io.Discard)
+	if !errors.Is(err, context.DeadlineExceeded) || ctx.Err() != nil {
+		t.Fatalf("expected sink accept timeout, got %v (context %v)", err, ctx.Err())
+	}
+	result := readExecutionReport(t, reportPath)
+	if result.Status != report.StatusTimeout || result.Error == nil || result.Error.Code != "deadline_exceeded" {
+		t.Fatalf("unexpected timeout report: status %s, error %+v", result.Status, result.Error)
+	}
+}
+
+func TestCLIValidateWebSocketSink(t *testing.T) {
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
+	path := writeWebSocketSinkScenario(t, listener.Addr().String(), "")
+	var output bytes.Buffer
+	if err := runCLI(t.Context(), []string{"validate", path}, &output, io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(output.String(), `Scenario "websocket-sink" is valid.`) {
+		t.Fatalf("unexpected validation output: %q", output.String())
 	}
 }

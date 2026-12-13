@@ -144,6 +144,21 @@ Resource ownership is managed by the scenario runner. Component factories return
 
 The legacy environment-based execution path preserves its existing transformer ordering and random seed derivation.
 
+### Component Readiness
+
+The scenario runner constructs the sink before the source.
+
+Sinks may expose an optional readiness contract. The
+WebSocket Server Sink uses this contract to wait for a
+downstream client before source initialization begins.
+
+Component cleanup functions are registered immediately
+after successful construction and executed in reverse
+initialization order.
+
+This keeps connection lifecycle management outside
+the transport-independent engine.
+
 ## Determinism
 
 Each randomized transformer receives a dedicated pseudo-random number generator initialized with a seed derived from the scenario seed.
@@ -158,4 +173,4 @@ New sources, sinks, and transformers can be implemented independently by satisfy
 
 The engine does not depend on concrete component implementations.
 
-Future transport integrations, including WebSocket and Kafka, will require additional connection lifecycle management while preserving the separation between transport and event processing.
+Future transport integrations, including Kafka, will require additional connection lifecycle management while preserving the separation between transport and event processing.
