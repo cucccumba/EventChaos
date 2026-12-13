@@ -32,7 +32,7 @@ func NewReader(limits ReadBufferLimits) *Reader {
 	if limits == (ReadBufferLimits{}) {
 		limits = ReadBufferLimits{
 			MaxEvents: DefaultReadBufferEvents,
-			MaxBytes: DefaultReadBufferBytes,
+			MaxBytes:  DefaultReadBufferBytes,
 		}
 	}
 	return &Reader{

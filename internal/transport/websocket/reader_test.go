@@ -62,7 +62,7 @@ func TestReaderPreservesMessageTypes(t *testing.T) {
 			t.Fatalf("payload: got %v, want %v", ev.Payload, message.data)
 		}
 		if string(ev.Headers[MessageTypeHeader]) != map[ws.MessageType]string{
-			ws.MessageText: "text",
+			ws.MessageText:   "text",
 			ws.MessageBinary: "binary",
 		}[message.kind] {
 			t.Fatalf("incorrect message type header: %q", ev.Headers[MessageTypeHeader])
