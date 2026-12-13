@@ -73,8 +73,11 @@ func (s *Sink) handleRequest(
 	}
 
 	s.accepting = true
+	s.workers.Add(1)
 
 	s.mu.Unlock()
+
+	defer s.workers.Done()
 
 	conn, err := ws.Accept(
 		w,
@@ -103,6 +106,10 @@ func (s *Sink) handleRequest(
 	)
 
 	s.conn = conn
+
+	s.workers.Add(1)
+
+	go s.readLoop(conn)
 
 	close(s.clientReady)
 

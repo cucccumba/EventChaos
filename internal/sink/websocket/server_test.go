@@ -311,11 +311,13 @@ func TestSinkCloseConnection(t *testing.T) {
 	if err := sink.WaitForClient(ctx); err != nil {
 		t.Fatal(err)
 	}
+	clientClosed := conn.CloseRead(ctx)
 	if err := sink.Close(); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := conn.Read(ctx); err == nil || ctx.Err() != nil {
-		t.Fatalf("expected client to observe closed connection before deadline, got %v", err)
+	<-clientClosed.Done()
+	if ctx.Err() != nil {
+		t.Fatal("client did not observe closure before the deadline")
 	}
 }
 

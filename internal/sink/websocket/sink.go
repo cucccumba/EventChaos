@@ -12,7 +12,17 @@ import (
 )
 
 var (
-	ErrSinkClosed = errors.New("websocket sink is closed")
+	ErrSinkClosed = errors.New(
+		"websocket sink is closed",
+	)
+
+	ErrClientNotConnected = errors.New(
+		"websocket client is not connected",
+	)
+
+	ErrClientDisconnected = errors.New(
+		"websocket client disconnected",
+	)
 )
 
 type Sink struct {
@@ -26,10 +36,13 @@ type Sink struct {
 	accepting bool
 	closed    bool
 	serverErr error
+	clientErr error
 
 	clientReady chan struct{}
 	serverDone  chan struct{}
 	done        chan struct{}
+
+	workers sync.WaitGroup
 
 	closeOnce sync.Once
 	closeErr  error
@@ -131,22 +144,13 @@ func (s *Sink) WaitForClient(
 		return ErrSinkClosed
 
 	case <-s.clientReady:
-		s.mu.Lock()
-		defer s.mu.Unlock()
-
-		if s.closed {
-			return ErrSinkClosed
-		}
-
-		if s.serverErr != nil {
-			return s.serverErr
-		}
-
 		if err := ctx.Err(); err != nil {
 			return err
 		}
 
-		return nil
+		_, err := s.activeConnection()
+
+		return err
 	}
 }
 
@@ -156,6 +160,8 @@ func (s *Sink) Close() error {
 
 		s.closed = true
 		conn := s.conn
+		clientErr := s.clientErr
+
 		s.conn = nil
 
 		close(s.done)
@@ -178,14 +184,25 @@ func (s *Sink) Close() error {
 		var connErr error
 
 		if conn != nil {
-			connErr = conn.CloseNow()
+			if clientErr == nil {
+				connErr = conn.Close(
+					ws.StatusNormalClosure,
+					"",
+				)
+			} else {
+				connErr = conn.CloseNow()
+			}
 
 			if errors.Is(connErr, net.ErrClosed) {
 				connErr = nil
 			}
+
+			_ = conn.CloseNow()
 		}
 
 		<-s.serverDone
+
+		s.workers.Wait()
 
 		s.closeErr = errors.Join(
 			listenerErr,
