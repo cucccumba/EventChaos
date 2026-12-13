@@ -16,16 +16,20 @@ import (
 	transport "github.com/cucccumba/eventchaos/internal/transport/websocket"
 )
 
-type handshakeError struct {
+type dialError struct {
 	StatusCode int
 	Err        error
 }
 
-func (e *handshakeError) Error() string {
-	return e.Err.Error()
+func (e *dialError) Error() string {
+	// HTTP client errors may include credentials from the request URL.
+	if e.StatusCode != 0 {
+		return fmt.Sprintf("dial websocket: HTTP %d", e.StatusCode)
+	}
+	return "dial websocket: connection failed"
 }
 
-func (e *handshakeError) Unwrap() error {
+func (e *dialError) Unwrap() error {
 	return e.Err
 }
 
@@ -52,9 +56,9 @@ func isRetryable(err error) bool {
 		return false
 	}
 
-	var handshake *handshakeError
+	var handshake *dialError
 
-	if errors.As(err, &handshake) {
+	if errors.As(err, &handshake) && handshake.StatusCode != 0 {
 		return handshake.StatusCode ==
 			http.StatusTooManyRequests ||
 			handshake.StatusCode ==

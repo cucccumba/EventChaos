@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync/atomic"
@@ -28,6 +29,43 @@ import (
 	"github.com/cucccumba/eventchaos/internal/testutil/wsutil"
 	transport "github.com/cucccumba/eventchaos/internal/transport/websocket"
 )
+
+func TestCLIDialFailureRedactsToken(t *testing.T) {
+	const childScenario = "EVENTCHAOS_TEST_DIAL_FAILURE_SCENARIO"
+	if path := os.Getenv(childScenario); path != "" {
+		os.Args = []string{"eventchaos", "run", path}
+		main()
+		return
+	}
+
+	const secret = "fake-ci-token-947"
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// A dropped HTTP connection produces a transport error containing the URL.
+		conn, _, err := w.(http.Hijacker).Hijack()
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		conn.Close()
+	}))
+	defer server.Close()
+	t.Setenv("EVENTCHAOS_TEST_WS_URL", "ws"+strings.TrimPrefix(server.URL, "http")+"/events?token="+secret)
+	path := webSocketScenarioFile(t, false, time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, os.Args[0], "-test.run=^TestCLIDialFailureRedactsToken$")
+	cmd.Env = append(os.Environ(), childScenario+"="+path)
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	err := cmd.Run()
+	var exit *exec.ExitError
+	if !errors.As(err, &exit) || exit.ExitCode() != 1 || !strings.Contains(stderr.String(), "dial websocket") {
+		t.Fatalf("expected CLI dial failure, got %v, stderr %q", err, stderr.String())
+	}
+	if strings.Contains(stderr.String(), secret) {
+		t.Fatal("stderr exposed the query token")
+	}
+}
 
 func TestCLIWebSocketScenario(t *testing.T) {
 	ctx, cancel := context.WithTimeout(

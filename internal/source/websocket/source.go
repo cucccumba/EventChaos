@@ -82,15 +82,12 @@ func (s *Source) connect(ctx context.Context) error {
 	cancelDial()
 
 	if err != nil {
+		failure := &dialError{Err: err}
 		if errors.Is(err, ws.ErrBadStatus) &&
 			response != nil {
-			return &handshakeError{
-				StatusCode: response.StatusCode,
-				Err:        err,
-			}
+			failure.StatusCode = response.StatusCode
 		}
-
-		return fmt.Errorf("dial websocket: %w", err)
+		return failure
 	}
 
 	conn.SetReadLimit(s.options.MaxMessageSize)
