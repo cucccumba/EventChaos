@@ -114,7 +114,7 @@ func TestSourceNext(t *testing.T) {
 func TestSourcePongAndOverflowWhileConsumerPaused(t *testing.T) {
 	ctx, source, peer := newTestSource(t, 1024)
 	peerClosed := peer.CloseRead(ctx)
-	for i := 0; i < readQueueCapacity; i++ {
+	for i := 0; i < transport.DefaultReadBufferEvents; i++ {
 		if err := peer.Write(ctx, ws.MessageBinary, []byte{byte(i)}); err != nil {
 			t.Fatal(err)
 		}
@@ -131,7 +131,7 @@ func TestSourcePongAndOverflowWhileConsumerPaused(t *testing.T) {
 	case <-ctx.Done():
 		t.Fatal("source kept the overflowing connection open")
 	}
-	for i := 0; i < readQueueCapacity; i++ {
+	for i := 0; i < transport.DefaultReadBufferEvents; i++ {
 		ev, err := source.Next(ctx)
 		if err != nil || !bytes.Equal(ev.Payload, []byte{byte(i)}) {
 			t.Fatalf("queued event %d: got %x, error %v", i, ev.Payload, err)
@@ -139,6 +139,50 @@ func TestSourcePongAndOverflowWhileConsumerPaused(t *testing.T) {
 	}
 	if _, err := source.Next(ctx); !errors.Is(err, ErrReadQueueFull) {
 		t.Fatalf("expected queue overflow, got %v", err)
+	}
+}
+
+func TestReadBufferPayloadBudget(t *testing.T) {
+	ctx, url, accepted := testEndpoint(t)
+	source, err := New(ctx, Options{
+		URL: url, MaxMessageSize: 1024,
+		ReadBuffer: transport.ReadBufferLimits{MaxEvents: 10, MaxBytes: 4},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer source.Close()
+	peer := <-accepted
+	defer peer.CloseNow()
+	closed := peer.CloseRead(ctx)
+
+	send := func(payload string) {
+		t.Helper()
+		if err := peer.Write(ctx, ws.MessageText, []byte(payload)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	expect := func(payload string) {
+		t.Helper()
+		ev, err := source.Next(ctx)
+		if err != nil || string(ev.Payload) != payload {
+			t.Fatalf("expected %q, got %q, error %v", payload, ev.Payload, err)
+		}
+	}
+	send("abcd")
+	expect("abcd")
+	send("abc")
+	send("d")
+	send("e")
+	select {
+	case <-closed.Done():
+	case <-ctx.Done():
+		t.Fatal("source did not close after exceeding the byte limit")
+	}
+	expect("abc")
+	expect("d")
+	if _, err := source.Next(ctx); !errors.Is(err, ErrReadQueueFull) {
+		t.Fatalf("expected payload budget overflow, got %v", err)
 	}
 }
 

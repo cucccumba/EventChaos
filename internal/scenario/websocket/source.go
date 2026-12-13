@@ -4,6 +4,7 @@ import (
 	"time"
 
 	tlsconfig "github.com/cucccumba/eventchaos/internal/scenario/tls"
+	transport "github.com/cucccumba/eventchaos/internal/transport/websocket"
 )
 
 const (
@@ -20,6 +21,7 @@ const (
 )
 
 type SourceConfig struct {
+	ReadBuffer     transport.ReadBufferLimits
 	URL            string
 	MaxMessageSize int64
 	Headers        map[string]string

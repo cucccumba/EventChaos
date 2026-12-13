@@ -11,6 +11,7 @@ import (
 )
 
 type Options struct {
+	ReadBuffer     transport.ReadBufferLimits
 	URL            string
 	MaxMessageSize int64
 	Headers        http.Header
@@ -23,6 +24,11 @@ type Options struct {
 }
 
 func (o Options) Validate() error {
+	if o.ReadBuffer != (transport.ReadBufferLimits{}) {
+		if err := o.ReadBuffer.Validate(); err != nil {
+			return fmt.Errorf("read buffer: %w", err)
+		}
+	}
 	parsed, err := url.Parse(o.URL)
 	if err != nil {
 		return fmt.Errorf("invalid websocket URL")

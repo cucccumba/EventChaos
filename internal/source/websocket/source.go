@@ -41,6 +41,12 @@ func New(
 	}
 
 	options.Headers = options.Headers.Clone()
+	if options.ReadBuffer == (transport.ReadBufferLimits{}) {
+		options.ReadBuffer = transport.ReadBufferLimits{
+			MaxEvents: transport.DefaultReadBufferEvents,
+			MaxBytes:  transport.DefaultReadBufferBytes,
+		}
+	}
 
 	lifecycleCtx, cancel := context.WithCancel(
 		context.Background(),
@@ -129,7 +135,7 @@ func (s *Source) connect(ctx context.Context) error {
 
 	s.conn = conn
 	s.pending = pending
-	reader := &connectionReader{events: make(chan event.Event, readQueueCapacity)}
+	reader := &connectionReader{limits: s.options.ReadBuffer, ready: make(chan struct{}, 1)}
 	s.reader = reader
 	s.workers.Add(1)
 	go func() {
@@ -216,15 +222,7 @@ func (s *Source) read(
 		return ev, nil
 	}
 
-	select {
-	case <-ctx.Done():
-		return event.Event{}, ctx.Err()
-	case ev, ok := <-s.reader.events:
-		if !ok {
-			return event.Event{}, s.reader.err
-		}
-		return ev, nil
-	}
+	return s.reader.next(ctx)
 }
 
 func (s *Source) disconnect() {

@@ -9,6 +9,7 @@ import (
 
 	"github.com/cucccumba/eventchaos/internal/scenario/params"
 	tlsconfig "github.com/cucccumba/eventchaos/internal/scenario/tls"
+	transport "github.com/cucccumba/eventchaos/internal/transport/websocket"
 )
 
 var headerNamePattern = regexp.MustCompile(
@@ -22,6 +23,7 @@ func ValidateSource(
 		parameters,
 		"url",
 		"max_message_size",
+		"read_buffer",
 		"headers",
 		"connect_timeout",
 		"initialization_timeout",
@@ -62,6 +64,15 @@ func ValidateSource(
 	)
 	if err != nil {
 		return SourceConfig{}, err
+	}
+
+	bufferParams, err := params.MapParam(parameters, "read_buffer")
+	if err != nil {
+		return SourceConfig{}, err
+	}
+	buffer, err := validateReadBuffer(bufferParams)
+	if err != nil {
+		return SourceConfig{}, fmt.Errorf("read_buffer: %w", err)
 	}
 
 	if err := validateWebSocketHeaders(headers); err != nil {
@@ -174,6 +185,7 @@ func ValidateSource(
 	return SourceConfig{
 		URL:                   rawURL,
 		MaxMessageSize:        maxMessageSize,
+		ReadBuffer:            buffer,
 		Headers:               headers,
 		ConnectTimeout:        connectTimeout,
 		InitializationTimeout: initializationTimeout,
@@ -181,6 +193,23 @@ func ValidateSource(
 		TLS:                   tlsConfig,
 		Initialization:        initialization,
 	}, nil
+}
+
+func validateReadBuffer(parameters map[string]any) (transport.ReadBufferLimits, error) {
+	var limits transport.ReadBufferLimits
+	if err := params.ValidateParams(parameters, "max_events", "max_bytes"); err != nil {
+		return limits, err
+	}
+	var err error
+	limits.MaxEvents, err = params.IntParam(parameters, "max_events", transport.DefaultReadBufferEvents)
+	if err != nil {
+		return limits, err
+	}
+	limits.MaxBytes, err = params.Int64Param(parameters, "max_bytes", transport.DefaultReadBufferBytes)
+	if err != nil {
+		return limits, err
+	}
+	return limits, limits.Validate()
 }
 
 func validateWebSocketURL(rawURL string) error {

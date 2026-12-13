@@ -57,6 +57,7 @@ func buildWebSocketSource(
 	options := websocket.Options{
 		URL:            cfg.URL,
 		MaxMessageSize: cfg.MaxMessageSize,
+		ReadBuffer:     cfg.ReadBuffer,
 		Headers:        headers,
 
 		ConnectTimeout:        cfg.ConnectTimeout,

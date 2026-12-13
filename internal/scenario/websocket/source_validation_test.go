@@ -5,6 +5,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	transport "github.com/cucccumba/eventchaos/internal/transport/websocket"
 )
 
 func TestValidateWebSocketSourceDefaults(t *testing.T) {
@@ -21,6 +23,7 @@ func TestValidateWebSocketSourceDefaults(t *testing.T) {
 		URL: "ws://localhost:8080/events",
 
 		MaxMessageSize: DefaultWebSocketMaxMessageSize,
+		ReadBuffer:     transport.ReadBufferLimits{MaxEvents: 16, MaxBytes: 16 << 20},
 
 		ConnectTimeout: DefaultWebSocketConnectTimeout,
 
@@ -38,6 +41,7 @@ func TestValidateWebSocketSourceCustom(t *testing.T) {
 		map[string]any{
 			"url":              "wss://localhost/events",
 			"max_message_size": 1024,
+			"read_buffer":      map[string]any{"max_events": 256, "max_bytes": 4096},
 
 			"headers": map[string]any{
 				"Authorization": "Bearer test-token",
@@ -59,6 +63,7 @@ func TestValidateWebSocketSourceCustom(t *testing.T) {
 	expected := SourceConfig{
 		URL:            "wss://localhost/events",
 		MaxMessageSize: 1024,
+		ReadBuffer:     transport.ReadBufferLimits{MaxEvents: 256, MaxBytes: 4096},
 
 		Headers: map[string]string{
 			"Authorization": "Bearer test-token",
@@ -106,6 +111,10 @@ func TestValidateWebSocketSourceInvalid(t *testing.T) {
 			},
 			wantErr: "max_message_size must be positive",
 		},
+		{name: "invalid read buffer", params: map[string]any{"read_buffer": 1}, wantErr: "read_buffer must be a mapping"},
+		{name: "zero count", params: map[string]any{"read_buffer": map[string]any{"max_events": 0}}, wantErr: "max_events must be positive"},
+		{name: "negative bytes", params: map[string]any{"read_buffer": map[string]any{"max_bytes": -1}}, wantErr: "max_bytes must be positive"},
+		{name: "unknown buffer setting", params: map[string]any{"read_buffer": map[string]any{"size": 4}}, wantErr: "unknown parameters"},
 		{
 			name: "invalid headers type",
 			params: map[string]any{

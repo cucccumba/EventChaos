@@ -39,6 +39,8 @@ eventchaos run scenario.yaml
 |---|---|---|
 | `url` | Required | WebSocket endpoint using `ws://` or `wss://`. |
 | `max_message_size` | `16777216` | Maximum incoming message size in bytes. |
+| `read_buffer.max_events` | `16` | Maximum number of queued application messages. |
+| `read_buffer.max_bytes` | `16777216` | Maximum total payload bytes in the reader queue. |
 | `headers` | Empty | Custom HTTP handshake headers. |
 | `connect_timeout` | `10s` | Connection establishment timeout. |
 | `initialization_timeout` | `30s` | Overall initialization timeout. |
@@ -49,11 +51,18 @@ eventchaos run scenario.yaml
 Setting a connection or initialization timeout to `0s` disables that timeout.
 
 After initialization, a dedicated reader handles upstream Ping/Pong while the
-pipeline processes events. Its FIFO queue holds up to 16 application messages,
-each bounded by `max_message_size`. Control frames use no queue slots. If another
-message arrives while the queue is full, the source closes the connection.
-It delivers the queued events in order, then reports a terminal overflow error
-without reconnecting.
+pipeline processes events. If accepting a message would exceed either FIFO limit,
+the source closes the connection. It delivers the queued events in order,
+then reports a terminal overflow error without reconnecting.
+
+```yaml
+source:
+  type: websocket
+  url: "${WS_URL}"
+  read_buffer:
+    max_events: 256
+    max_bytes: 16777216
+```
 
 ## Authentication
 
