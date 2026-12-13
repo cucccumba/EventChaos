@@ -37,6 +37,11 @@ All notable changes to EventChaos will be documented in this file.
 - Graceful WebSocket connection shutdown.
 - Unidirectional WebSocket relay scenarios.
 - WebSocket Server Sink examples and integration tests.
+- Configurable WebSocket read buffer with
+  event count and payload size limits.
+- Independent upstream WebSocket reader.
+- Downstream disconnect propagation.
+- Credential-safe WebSocket connection errors.
 
 ### Changed
 

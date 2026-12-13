@@ -71,6 +71,9 @@ func (r *connectionReader) next(ctx context.Context) (event.Event, error) {
 			ev := r.events[0]
 			r.events[0] = event.Event{}
 			r.events = r.events[1:]
+			if len(r.events) == 0 {
+				r.events = nil
+			}
 			r.bytes -= int64(len(ev.Payload))
 			r.mu.Unlock()
 			return ev, nil
