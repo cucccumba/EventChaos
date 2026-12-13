@@ -101,7 +101,10 @@ EventChaos currently uses synchronous, sequential processing.
 4. The resulting events are published to the sink.
 5. The engine reads the next input event.
 
-This model provides natural backpressure without requiring worker pools or internal processing queues.
+Each publish completes before the engine requests another event. The WebSocket
+source reads its connection independently into a bounded FIFO so upstream
+control frames are serviced while the pipeline is busy. See the
+[WebSocket source configuration](websocket.md#source-configuration) for its overflow policy.
 
 ### Pipeline flushing
 

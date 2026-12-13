@@ -48,6 +48,13 @@ eventchaos run scenario.yaml
 
 Setting a connection or initialization timeout to `0s` disables that timeout.
 
+After initialization, a dedicated reader handles upstream Ping/Pong while the
+pipeline processes events. Its FIFO queue holds up to 16 application messages,
+each bounded by `max_message_size`. Control frames use no queue slots. If another
+message arrives while the queue is full, the source closes the connection.
+It delivers the queued events in order, then reports a terminal overflow error
+without reconnecting.
+
 ## Authentication
 
 Custom HTTP headers can be supplied during the WebSocket handshake.

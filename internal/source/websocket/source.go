@@ -22,6 +22,8 @@ type Source struct {
 
 	conn    *ws.Conn
 	pending []event.Event
+	reader  *connectionReader
+	workers sync.WaitGroup
 
 	lifecycleCtx context.Context
 	cancel       context.CancelFunc
@@ -130,6 +132,13 @@ func (s *Source) connect(ctx context.Context) error {
 
 	s.conn = conn
 	s.pending = pending
+	reader := &connectionReader{events: make(chan event.Event, readQueueCapacity)}
+	s.reader = reader
+	s.workers.Add(1)
+	go func() {
+		defer s.workers.Done()
+		reader.run(conn)
+	}()
 
 	return nil
 }
@@ -210,21 +219,15 @@ func (s *Source) read(
 		return ev, nil
 	}
 
-	s.mu.Lock()
-	conn := s.conn
-	s.mu.Unlock()
-
-	if conn == nil {
-		return event.Event{}, net.ErrClosed
+	select {
+	case <-ctx.Done():
+		return event.Event{}, ctx.Err()
+	case ev, ok := <-s.reader.events:
+		if !ok {
+			return event.Event{}, s.reader.err
+		}
+		return ev, nil
 	}
-
-	messageType, payload, err := conn.Read(ctx)
-
-	if err != nil {
-		return event.Event{}, err
-	}
-
-	return transport.ToEvent(messageType, payload)
 }
 
 func (s *Source) disconnect() {
@@ -257,6 +260,7 @@ func (s *Source) Close() error {
 
 	s.cancel()
 	defer s.client.CloseIdleConnections()
+	defer s.workers.Wait()
 
 	if conn == nil {
 		return nil

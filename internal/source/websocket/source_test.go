@@ -18,11 +18,10 @@ import (
 	transport "github.com/cucccumba/eventchaos/internal/transport/websocket"
 )
 
-func newTestSource(t *testing.T, limit int64) (context.Context, *Source, *ws.Conn) {
+func testEndpoint(t *testing.T) (context.Context, string, <-chan *ws.Conn) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	t.Cleanup(cancel)
-
 	accepted := make(chan *ws.Conn, 1)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		conn, err := ws.Accept(w, r, nil)
@@ -31,24 +30,33 @@ func newTestSource(t *testing.T, limit int64) (context.Context, *Source, *ws.Con
 		}
 	}))
 	t.Cleanup(server.Close)
-	source, err := New(ctx, Options{
-		URL:            "ws" + strings.TrimPrefix(server.URL, "http"),
-		MaxMessageSize: limit,
-	})
+	return ctx, "ws" + strings.TrimPrefix(server.URL, "http"), accepted
+}
+
+func newTestSource(t *testing.T, limit int64) (context.Context, *Source, *ws.Conn) {
+	t.Helper()
+	ctx, url, accepted := testEndpoint(t)
+	source, err := New(ctx, Options{URL: url, MaxMessageSize: limit})
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = source.Close() })
-	var peer *ws.Conn
-
-	select {
-	case peer = <-accepted:
-	case <-ctx.Done():
-		t.Fatal("timed out waiting for server connection")
-	}
-
+	peer := <-accepted
 	t.Cleanup(func() { peer.CloseNow() })
 	return ctx, source, peer
+}
+
+func testConnections(t *testing.T) (context.Context, *ws.Conn, *ws.Conn) {
+	t.Helper()
+	ctx, url, accepted := testEndpoint(t)
+	conn, _, err := ws.Dial(ctx, url, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { conn.CloseNow() })
+	peer := <-accepted
+	t.Cleanup(func() { peer.CloseNow() })
+	return ctx, conn, peer
 }
 
 func TestSourceNext(t *testing.T) {
@@ -103,6 +111,37 @@ func TestSourceNext(t *testing.T) {
 	}
 }
 
+func TestSourcePongAndOverflowWhileConsumerPaused(t *testing.T) {
+	ctx, source, peer := newTestSource(t, 1024)
+	peerClosed := peer.CloseRead(ctx)
+	for i := 0; i < readQueueCapacity; i++ {
+		if err := peer.Write(ctx, ws.MessageBinary, []byte{byte(i)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// The peer must receive a pong even with a full queue and no Next call.
+	if err := peer.Ping(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := peer.Write(ctx, ws.MessageBinary, []byte("overflow")); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-peerClosed.Done():
+	case <-ctx.Done():
+		t.Fatal("source kept the overflowing connection open")
+	}
+	for i := 0; i < readQueueCapacity; i++ {
+		ev, err := source.Next(ctx)
+		if err != nil || !bytes.Equal(ev.Payload, []byte{byte(i)}) {
+			t.Fatalf("queued event %d: got %x, error %v", i, ev.Payload, err)
+		}
+	}
+	if _, err := source.Next(ctx); !errors.Is(err, ErrReadQueueFull) {
+		t.Fatalf("expected queue overflow, got %v", err)
+	}
+}
+
 func TestSourceReadLimit(t *testing.T) {
 	ctx, source, peer := newTestSource(t, 4)
 	if err := peer.Write(ctx, ws.MessageText, []byte("12345")); err != nil {
@@ -123,7 +162,7 @@ func TestSourceCancellation(t *testing.T) {
 		result <- err
 	}()
 
-	// The pong confirms Next is reading while the peer withholds application data.
+	// Keep the connection active while withholding application data.
 	peer.CloseRead(ctx)
 	if err := peer.Ping(ctx); err != nil {
 		t.Fatal(err)
@@ -474,13 +513,13 @@ func TestInitializationValidation(t *testing.T) {
 }
 
 func TestInitializationMultipleSteps(t *testing.T) {
-	ctx, source, peer := newTestSource(t, 1024)
+	ctx, conn, peer := testConnections(t)
 	opts := initializationOptions()
 	second := transport.InitialMessage{Type: ws.MessageBinary, Payload: []byte("start")}
 	opts.Steps = append(opts.Steps, transport.InitializationStep{Message: second})
 	done := make(chan error, 1)
 	go func() {
-		_, err := transport.Initialize(ctx, source.conn, opts)
+		_, err := transport.Initialize(ctx, conn, opts)
 		done <- err
 	}()
 	kind, payload, err := peer.Read(ctx)
@@ -512,10 +551,10 @@ func TestInitializationMultipleSteps(t *testing.T) {
 }
 
 func TestInitializationWithoutMatcher(t *testing.T) {
-	ctx, source, peer := newTestSource(t, 1024)
+	ctx, conn, peer := testConnections(t)
 	msg := transport.InitialMessage{Type: ws.MessageBinary, Payload: []byte{0xff}}
 	opts := transport.InitializationOptions{Steps: []transport.InitializationStep{{Message: msg}}}
-	pending, err := transport.Initialize(ctx, source.conn, opts)
+	pending, err := transport.Initialize(ctx, conn, opts)
 	if err != nil || len(pending) != 0 {
 		t.Fatalf("Initialize() = %v, %v", pending, err)
 	}
@@ -526,22 +565,22 @@ func TestInitializationWithoutMatcher(t *testing.T) {
 }
 
 func TestInitializationTimeout(t *testing.T) {
-	ctx, source, _ := newTestSource(t, 1024)
+	ctx, conn, _ := testConnections(t)
 	opts := initializationOptions()
 	opts.Steps[0].ResponseTimeout = 20 * time.Millisecond
-	_, err := transport.Initialize(ctx, source.conn, opts)
+	_, err := transport.Initialize(ctx, conn, opts)
 	if !errors.Is(err, context.DeadlineExceeded) || ctx.Err() != nil {
 		t.Fatalf("Initialize() error = %v, parent context error = %v", err, ctx.Err())
 	}
 }
 
 func TestInitializationCancellation(t *testing.T) {
-	ctx, source, peer := newTestSource(t, 1024)
+	ctx, conn, peer := testConnections(t)
 	initCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	done := make(chan error, 1)
 	go func() {
-		_, err := transport.Initialize(initCtx, source.conn, initializationOptions())
+		_, err := transport.Initialize(initCtx, conn, initializationOptions())
 		done <- err
 	}()
 	if _, _, err := peer.Read(ctx); err != nil {
@@ -555,13 +594,13 @@ func TestInitializationCancellation(t *testing.T) {
 
 func checkPendingLimit(t *testing.T, opts transport.InitializationOptions, wantError string) {
 	t.Helper()
-	ctx, source, peer := newTestSource(t, 1024)
+	ctx, conn, peer := testConnections(t)
 	for _, payload := range []string{"ab", "cd", "ack"} {
 		if err := peer.Write(ctx, ws.MessageText, []byte(payload)); err != nil {
 			t.Fatal(err)
 		}
 	}
-	pending, err := transport.Initialize(ctx, source.conn, opts)
+	pending, err := transport.Initialize(ctx, conn, opts)
 	if wantError == "" {
 		if err != nil || len(pending) != 2 {
 			t.Fatalf("at limit: got %d pending events, error %v", len(pending), err)
