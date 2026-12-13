@@ -73,24 +73,6 @@ func Execute(
 		return result, err
 	}
 
-	source, closeSource, err := factory.BuildSource(
-		ctx,
-		cfg.Source,
-	)
-	if err != nil {
-		return result, fmt.Errorf(
-			"build source: %w", err,
-		)
-	}
-
-	defer func() {
-		err = joinCleanupError(
-			err,
-			"source",
-			closeSource(),
-		)
-	}()
-
 	sink, closeSink, err := factory.BuildSink(
 		ctx,
 		cfg.Sink,
@@ -98,7 +80,8 @@ func Execute(
 	)
 	if err != nil {
 		return result, fmt.Errorf(
-			"build sink: %w", err,
+			"build sink: %w",
+			err,
 		)
 	}
 
@@ -110,7 +93,35 @@ func Execute(
 		)
 	}()
 
-	pipeline := engine.NewPipeline(transformers...)
+	if err := waitForSink(ctx, sink); err != nil {
+		return result, fmt.Errorf(
+			"wait for sink readiness: %w",
+			err,
+		)
+	}
+
+	source, closeSource, err := factory.BuildSource(
+		ctx,
+		cfg.Source,
+	)
+	if err != nil {
+		return result, fmt.Errorf(
+			"build source: %w",
+			err,
+		)
+	}
+
+	defer func() {
+		err = joinCleanupError(
+			err,
+			"source",
+			closeSource(),
+		)
+	}()
+
+	pipeline := engine.NewPipeline(
+		transformers...,
+	)
 
 	executor := engine.New(
 		source,

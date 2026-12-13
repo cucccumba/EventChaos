@@ -153,14 +153,30 @@ func validateSink(
 ) (SinkConfig, error) {
 	switch component.Type {
 	case "stdout":
-		if err := params.ValidateParams(component.Params); err != nil {
+		if err := params.ValidateParams(
+			component.Params,
+		); err != nil {
 			return nil, err
 		}
 
 		return StdoutSinkConfig{}, nil
 
+	case "websocket":
+		cfg, err := ws.ValidateSink(
+			component.Params,
+		)
+		if err != nil {
+			return nil, err
+		}
+
+		return WebSocketSinkConfig{
+			SinkConfig: cfg,
+		}, nil
+
 	case "":
-		return nil, errors.New("sink type is required")
+		return nil, errors.New(
+			"sink type is required",
+		)
 
 	default:
 		return nil, fmt.Errorf(

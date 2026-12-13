@@ -272,3 +272,33 @@ func ListParam(
 
 	return result, nil
 }
+
+func StringListParam(
+	parameters map[string]any,
+	key string,
+) ([]string, error) {
+	values, err := ListParam(parameters, key)
+	if err != nil {
+		return nil, err
+	}
+
+	if values == nil {
+		return nil, nil
+	}
+
+	result := make([]string, 0, len(values))
+
+	for i, value := range values {
+		str, ok := value.(string)
+		if !ok {
+			return nil, fmt.Errorf(
+				"%s[%d] must be a string",
+				key, i,
+			)
+		}
+
+		result = append(result, str)
+	}
+
+	return result, nil
+}

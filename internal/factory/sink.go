@@ -23,6 +23,9 @@ func BuildSink(
 	case scenario.StdoutSinkConfig:
 		return buildStdoutSink(c, writer)
 
+	case scenario.WebSocketSinkConfig:
+		return buildWebSocketSink(ctx, c)
+
 	default:
 		return nil, nil, fmt.Errorf(
 			"unsupported sink config: %T",

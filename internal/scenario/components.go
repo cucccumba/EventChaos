@@ -39,6 +39,12 @@ type StdoutSinkConfig struct{}
 
 func (StdoutSinkConfig) sinkConfig() {}
 
+type WebSocketSinkConfig struct {
+	ws.SinkConfig
+}
+
+func (WebSocketSinkConfig) sinkConfig() {}
+
 // Transformers
 
 type DuplicateConfig struct {
