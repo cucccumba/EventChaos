@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"sync"
 
+	ws "github.com/coder/websocket"
 	transport "github.com/cucccumba/eventchaos/internal/transport/websocket"
 )
 
@@ -31,9 +32,17 @@ type Proxy struct {
 	lifecycleCtx context.Context
 	cancel       context.CancelFunc
 
-	mu      sync.Mutex
-	started bool
-	closed  bool
+	mu         sync.Mutex
+	started    bool
+	closed     bool
+	accepting  bool
+	downstream *ws.Conn
+
+	clientReady chan struct{}
+	serverDone  chan struct{}
+	serverErr   error
+
+	workers sync.WaitGroup
 
 	closeOnce sync.Once
 	closeErr  error
@@ -87,6 +96,9 @@ func New(
 
 		lifecycleCtx: lifecycleCtx,
 		cancel:       cancel,
+
+		clientReady: make(chan struct{}),
+		serverDone:  make(chan struct{}),
 	}
 
 	proxy.server = &http.Server{
@@ -124,6 +136,9 @@ func (p *Proxy) Close() error {
 
 		p.closed = true
 
+		conn := p.downstream
+		p.downstream = nil
+
 		p.mu.Unlock()
 
 		p.cancel()
@@ -141,11 +156,24 @@ func (p *Proxy) Close() error {
 			serverErr = nil
 		}
 
+		var connErr error
+
+		if conn != nil {
+			connErr = conn.CloseNow()
+
+			if errors.Is(connErr, net.ErrClosed) {
+				connErr = nil
+			}
+		}
+
+		p.workers.Wait()
+
 		p.client.CloseIdleConnections()
 
 		p.closeErr = errors.Join(
 			listenerErr,
 			serverErr,
+			connErr,
 		)
 	})
 
