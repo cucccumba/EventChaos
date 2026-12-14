@@ -93,5 +93,15 @@ func (p *Proxy) Run(
 		return err
 	}
 
-	return s.Run(runCtx)
+	sessionErr := s.Run(runCtx)
+
+	if p.lifecycleCtx.Err() != nil &&
+		ctx.Err() == nil {
+		return errors.Join(
+			ErrProxyClosed,
+			sessionErr,
+		)
+	}
+
+	return sessionErr
 }

@@ -46,6 +46,18 @@ func newActiveProxy(
 	t *testing.T,
 	ctx context.Context,
 ) (*Proxy, *ws.Conn, *ws.Conn, <-chan error) {
+	return newActiveProxyWithOptions(
+		t,
+		ctx,
+		nil,
+	)
+}
+
+func newActiveProxyWithOptions(
+	t *testing.T,
+	ctx context.Context,
+	modify func(*Options),
+) (*Proxy, *ws.Conn, *ws.Conn, <-chan error) {
 	t.Helper()
 
 	upstreamURL, accepted := newTestUpstream(t)
@@ -53,6 +65,10 @@ func newActiveProxy(
 	options := validOptions()
 	options.Upstream.URL = upstreamURL
 	options.Downstream.ListenAddress = "127.0.0.1:0"
+
+	if modify != nil {
+		modify(&options)
+	}
 
 	proxy, err := New(ctx, options)
 	if err != nil {
