@@ -43,7 +43,7 @@ func (p *Proxy) handleRequest(
 		return
 	}
 
-	if p.accepting || p.downstream != nil {
+	if p.accepting || p.downstream != nil || p.session != nil {
 		p.mu.Unlock()
 
 		http.Error(
@@ -151,5 +151,28 @@ func (p *Proxy) waitForClient(
 		}
 
 		return p.downstream, nil
+	}
+}
+
+func (p *Proxy) serverFailure() error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+
+	if p.serverErr != nil {
+		return p.serverErr
+	}
+
+	return ErrProxyClosed
+}
+
+func (p *Proxy) watchServer(
+	ctx context.Context,
+	cancel context.CancelCauseFunc,
+) {
+	select {
+	case <-p.serverDone:
+		cancel(p.serverFailure())
+
+	case <-ctx.Done():
 	}
 }

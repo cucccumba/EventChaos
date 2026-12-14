@@ -39,6 +39,8 @@ type Proxy struct {
 	upstream   *ws.Conn
 	downstream *ws.Conn
 
+	session *session
+
 	clientReady chan struct{}
 	serverDone  chan struct{}
 	serverErr   error
@@ -139,6 +141,7 @@ func (p *Proxy) Close() error {
 
 		downstream := p.downstream
 		upstream := p.upstream
+		activeSession := p.session
 
 		p.downstream = nil
 		p.upstream = nil
@@ -160,6 +163,12 @@ func (p *Proxy) Close() error {
 			serverErr = nil
 		}
 
+		var sessionErr error
+
+		if activeSession != nil {
+			sessionErr = activeSession.Close()
+		}
+
 		downstreamErr := closeConnection(downstream)
 		upstreamErr := closeConnection(upstream)
 
@@ -170,6 +179,7 @@ func (p *Proxy) Close() error {
 		p.closeErr = errors.Join(
 			listenerErr,
 			serverErr,
+			sessionErr,
 			downstreamErr,
 			upstreamErr,
 		)

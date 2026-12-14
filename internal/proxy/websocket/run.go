@@ -38,6 +38,27 @@ func (p *Proxy) Run(
 
 	go p.serve()
 
+	defer func() {
+		_ = p.Close()
+		<-p.serverDone
+	}()
+
+	watcherDone := make(chan struct{})
+
+	go func() {
+		defer close(watcherDone)
+
+		p.watchServer(
+			runCtx,
+			cancel,
+		)
+	}()
+
+	defer func() {
+		cancel(nil)
+		<-watcherDone
+	}()
+
 	downstream, err := p.waitForClient(runCtx)
 	if err != nil {
 		if runCtx.Err() != nil {
@@ -59,9 +80,18 @@ func (p *Proxy) Run(
 		return err
 	}
 
-	return p.runSession(
+	s, err := p.createSession(
 		runCtx,
 		downstream,
 		upstream,
 	)
+	if err != nil {
+		if runCtx.Err() != nil {
+			return context.Cause(runCtx)
+		}
+
+		return err
+	}
+
+	return s.Run(runCtx)
 }
