@@ -1,0 +1,153 @@
+package websocket
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net"
+	"net/http"
+	"sync"
+
+	transport "github.com/cucccumba/eventchaos/internal/transport/websocket"
+)
+
+var (
+	ErrProxyClosed = errors.New(
+		"websocket proxy is closed",
+	)
+
+	ErrProxyAlreadyStarted = errors.New(
+		"websocket proxy has already been started",
+	)
+)
+
+type Proxy struct {
+	options Options
+
+	listener net.Listener
+	server   *http.Server
+	client   *http.Client
+
+	lifecycleCtx context.Context
+	cancel       context.CancelFunc
+
+	mu      sync.Mutex
+	started bool
+	closed  bool
+
+	closeOnce sync.Once
+	closeErr  error
+}
+
+func (p *Proxy) Addr() net.Addr {
+	return p.listener.Addr()
+}
+
+func (p *Proxy) URL() string {
+	return "ws://" +
+		p.Addr().String() +
+		p.options.Downstream.Path
+}
+
+func New(
+	ctx context.Context,
+	options Options,
+) (*Proxy, error) {
+	if err := options.Validate(); err != nil {
+		return nil, err
+	}
+
+	var lc net.ListenConfig
+
+	listener, err := lc.Listen(
+		ctx,
+		"tcp",
+		options.Downstream.ListenAddress,
+	)
+	if err != nil {
+		return nil, fmt.Errorf(
+			"listen websocket proxy: %w",
+			err,
+		)
+	}
+
+	if err := ctx.Err(); err != nil {
+		_ = listener.Close()
+		return nil, err
+	}
+
+	lifecycleCtx, cancel := context.WithCancel(
+		context.Background(),
+	)
+
+	proxy := &Proxy{
+		options:  options,
+		listener: listener,
+		client:   transport.NewHTTPClient(nil),
+
+		lifecycleCtx: lifecycleCtx,
+		cancel:       cancel,
+	}
+
+	proxy.server = &http.Server{
+		Handler: http.HandlerFunc(
+			proxy.handleRequest,
+		),
+
+		ReadHeaderTimeout: options.Downstream.
+			ReadHeaderTimeout,
+	}
+
+	return proxy, nil
+}
+
+func (p *Proxy) markStarted() error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+
+	if p.closed {
+		return ErrProxyClosed
+	}
+
+	if p.started {
+		return ErrProxyAlreadyStarted
+	}
+
+	p.started = true
+
+	return nil
+}
+
+func (p *Proxy) Close() error {
+	p.closeOnce.Do(func() {
+		p.mu.Lock()
+
+		p.closed = true
+
+		p.mu.Unlock()
+
+		p.cancel()
+
+		listenerErr := p.listener.Close()
+
+		if errors.Is(listenerErr, net.ErrClosed) {
+			listenerErr = nil
+		}
+
+		serverErr := p.server.Close()
+
+		if errors.Is(serverErr, http.ErrServerClosed) ||
+			errors.Is(serverErr, net.ErrClosed) {
+			serverErr = nil
+		}
+
+		p.client.CloseIdleConnections()
+
+		p.closeErr = errors.Join(
+			listenerErr,
+			serverErr,
+		)
+	})
+
+	return p.closeErr
+}
