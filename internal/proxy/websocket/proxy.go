@@ -36,6 +36,7 @@ type Proxy struct {
 	started    bool
 	closed     bool
 	accepting  bool
+	upstream   *ws.Conn
 	downstream *ws.Conn
 
 	clientReady chan struct{}
@@ -136,8 +137,11 @@ func (p *Proxy) Close() error {
 
 		p.closed = true
 
-		conn := p.downstream
+		downstream := p.downstream
+		upstream := p.upstream
+
 		p.downstream = nil
+		p.upstream = nil
 
 		p.mu.Unlock()
 
@@ -156,15 +160,8 @@ func (p *Proxy) Close() error {
 			serverErr = nil
 		}
 
-		var connErr error
-
-		if conn != nil {
-			connErr = conn.CloseNow()
-
-			if errors.Is(connErr, net.ErrClosed) {
-				connErr = nil
-			}
-		}
+		downstreamErr := closeConnection(downstream)
+		upstreamErr := closeConnection(upstream)
 
 		p.workers.Wait()
 
@@ -173,9 +170,24 @@ func (p *Proxy) Close() error {
 		p.closeErr = errors.Join(
 			listenerErr,
 			serverErr,
-			connErr,
+			downstreamErr,
+			upstreamErr,
 		)
 	})
 
 	return p.closeErr
+}
+
+func closeConnection(conn *ws.Conn) error {
+	if conn == nil {
+		return nil
+	}
+
+	err := conn.CloseNow()
+
+	if errors.Is(err, net.ErrClosed) {
+		return nil
+	}
+
+	return err
 }

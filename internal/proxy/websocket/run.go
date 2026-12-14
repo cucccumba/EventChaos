@@ -17,27 +17,52 @@ func (p *Proxy) Run(
 		err = errors.Join(err, p.Close())
 	}()
 
-	if err := ctx.Err(); err != nil {
-		return err
+	runCtx, cancel := context.WithCancelCause(ctx)
+	defer cancel(nil)
+
+	stop := context.AfterFunc(
+		p.lifecycleCtx,
+		func() {
+			cancel(ErrProxyClosed)
+		},
+	)
+	defer stop()
+
+	if p.lifecycleCtx.Err() != nil {
+		cancel(ErrProxyClosed)
+	}
+
+	if err := runCtx.Err(); err != nil {
+		return context.Cause(runCtx)
 	}
 
 	go p.serve()
 
-	_, err = p.waitForClient(ctx)
+	_, err = p.waitForClient(runCtx)
 	if err != nil {
+		if runCtx.Err() != nil {
+			return context.Cause(runCtx)
+		}
+
 		return fmt.Errorf(
 			"wait for downstream client: %w",
 			err,
 		)
 	}
 
+	_, err = p.connectUpstream(runCtx)
+	if err != nil {
+		if runCtx.Err() != nil {
+			return context.Cause(runCtx)
+		}
+
+		return err
+	}
+
 	// Temporary
 	select {
-	case <-ctx.Done():
-		return ctx.Err()
-
-	case <-p.lifecycleCtx.Done():
-		return ErrProxyClosed
+	case <-runCtx.Done():
+		return context.Cause(runCtx)
 
 	case <-p.serverDone:
 		p.mu.Lock()

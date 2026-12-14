@@ -10,7 +10,11 @@ import (
 func newTestProxy(t *testing.T) *Proxy {
 	t.Helper()
 
+	upstreamURL, _ := newTestUpstream(t)
+
 	options := validOptions()
+
+	options.Upstream.URL = upstreamURL
 	options.Downstream.ListenAddress = "127.0.0.1:0"
 
 	proxy, err := New(t.Context(), options)
