@@ -38,7 +38,7 @@ func (p *Proxy) Run(
 
 	go p.serve()
 
-	_, err = p.waitForClient(runCtx)
+	downstream, err := p.waitForClient(runCtx)
 	if err != nil {
 		if runCtx.Err() != nil {
 			return context.Cause(runCtx)
@@ -50,7 +50,7 @@ func (p *Proxy) Run(
 		)
 	}
 
-	_, err = p.connectUpstream(runCtx)
+	upstream, err := p.connectUpstream(runCtx)
 	if err != nil {
 		if runCtx.Err() != nil {
 			return context.Cause(runCtx)
@@ -59,19 +59,9 @@ func (p *Proxy) Run(
 		return err
 	}
 
-	// Temporary
-	select {
-	case <-runCtx.Done():
-		return context.Cause(runCtx)
-
-	case <-p.serverDone:
-		p.mu.Lock()
-		defer p.mu.Unlock()
-
-		if p.serverErr != nil {
-			return p.serverErr
-		}
-
-		return ErrProxyClosed
-	}
+	return p.runSession(
+		runCtx,
+		downstream,
+		upstream,
+	)
 }
