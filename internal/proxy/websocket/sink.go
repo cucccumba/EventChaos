@@ -2,7 +2,6 @@ package websocket
 
 import (
 	"context"
-	"fmt"
 	"time"
 
 	ws "github.com/coder/websocket"
@@ -42,10 +41,10 @@ func (s *directionSink) Publish(
 		0,
 	)
 	if err != nil {
-		return fmt.Errorf(
-			"convert websocket message: %w",
-			err,
-		)
+		return &OperationError{
+			Operation: OperationConvert,
+			Err:       err,
+		}
 	}
 
 	writeCtx, cancel := context.WithTimeout(
@@ -59,14 +58,18 @@ func (s *directionSink) Publish(
 		messageType,
 		payload,
 	); err != nil {
-		if writeCtx.Err() != nil {
-			return writeCtx.Err()
+		if ctx.Err() != nil {
+			return ctx.Err()
 		}
 
-		return fmt.Errorf(
-			"write websocket message: %w",
-			err,
-		)
+		if writeCtx.Err() != nil {
+			err = writeCtx.Err()
+		}
+
+		return &OperationError{
+			Operation: OperationWrite,
+			Err:       err,
+		}
 	}
 
 	return nil

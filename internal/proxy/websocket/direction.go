@@ -2,7 +2,6 @@ package websocket
 
 import (
 	"context"
-	"fmt"
 	"time"
 
 	ws "github.com/coder/websocket"
@@ -59,11 +58,10 @@ func (d *direction) run(
 	d.stats = stats
 
 	if err != nil {
-		return fmt.Errorf(
-			"%s: %w",
-			d.name,
-			err,
-		)
+		return &DirectionError{
+			Direction: d.name,
+			Err:       err,
+		}
 	}
 
 	return nil

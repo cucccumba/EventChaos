@@ -25,6 +25,8 @@ type session struct {
 
 	closeOnce sync.Once
 	closeErr  error
+
+	termination SessionTermination
 }
 
 func newSession(
@@ -131,6 +133,8 @@ func (s *session) Run(
 	<-sessionCtx.Done()
 
 	cause := context.Cause(sessionCtx)
+
+	s.termination = classifyTermination(cause)
 
 	closeErr := s.Close()
 

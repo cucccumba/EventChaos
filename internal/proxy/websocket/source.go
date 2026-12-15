@@ -2,7 +2,6 @@ package websocket
 
 import (
 	"context"
-	"fmt"
 
 	"github.com/cucccumba/eventchaos/internal/engine"
 	"github.com/cucccumba/eventchaos/internal/event"
@@ -31,10 +30,14 @@ func (s *directionSource) Next(
 
 	ev, err := s.reader.Next(ctx)
 	if err != nil {
-		return event.Event{}, fmt.Errorf(
-			"read websocket message: %w",
-			err,
-		)
+		if ctx.Err() != nil {
+			return event.Event{}, ctx.Err()
+		}
+
+		return event.Event{}, &OperationError{
+			Operation: OperationRead,
+			Err:       err,
+		}
 	}
 
 	return ev, nil
