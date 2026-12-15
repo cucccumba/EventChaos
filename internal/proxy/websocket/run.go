@@ -10,7 +10,10 @@ import (
 func (p *Proxy) Run(
 	ctx context.Context,
 ) (stats ProxyStats, err error) {
-	if err := p.markStarted(); err != nil {
+	runCtx, cancel := context.WithCancelCause(ctx)
+	defer cancel(nil)
+
+	if err := p.markStarted(cancel); err != nil {
 		return stats, err
 	}
 
@@ -38,22 +41,7 @@ func (p *Proxy) Run(
 		err = errors.Join(err, p.Close())
 	}()
 
-	runCtx, cancel := context.WithCancelCause(ctx)
-	defer cancel(nil)
-
-	stop := context.AfterFunc(
-		p.lifecycleCtx,
-		func() {
-			cancel(ErrProxyClosed)
-		},
-	)
-	defer stop()
-
-	if p.lifecycleCtx.Err() != nil {
-		cancel(ErrProxyClosed)
-	}
-
-	if err := runCtx.Err(); err != nil {
+	if runCtx.Err() != nil {
 		return stats, context.Cause(runCtx)
 	}
 
@@ -118,21 +106,17 @@ func (p *Proxy) Run(
 
 	sessionStarted := time.Now()
 
-	sessionErr := s.Run(runCtx)
-
-	stats.SessionDuration = time.Since(
-		sessionStarted,
+	sessionErr := s.Run(
+		runCtx,
+		cancel,
 	)
+
+	stats.SessionDuration =
+		time.Since(sessionStarted)
 
 	s.collectStats(&stats)
 
-	if p.lifecycleCtx.Err() != nil &&
-		ctx.Err() == nil {
-		return stats, errors.Join(
-			ErrProxyClosed,
-			sessionErr,
-		)
-	}
+	stats.Termination = s.termination
 
 	return stats, sessionErr
 }

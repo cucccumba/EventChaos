@@ -16,6 +16,8 @@ type ProxyStats struct {
 
 	DownstreamToUpstream DirectionStats
 	UpstreamToDownstream DirectionStats
+
+	Termination SessionTermination
 }
 
 type DirectionStats struct {

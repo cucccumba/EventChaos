@@ -121,29 +121,24 @@ func (s *session) Close() error {
 
 func (s *session) Run(
 	ctx context.Context,
+	cancel context.CancelCauseFunc,
 ) error {
-	sessionCtx, cancel := context.WithCancelCause(ctx)
-	defer cancel(nil)
-
 	s.startWorkers(
-		sessionCtx,
+		ctx,
 		cancel,
 	)
 
-	<-sessionCtx.Done()
+	<-ctx.Done()
 
-	cause := context.Cause(sessionCtx)
+	cause := context.Cause(ctx)
 
 	s.termination = classifyTermination(cause)
 
-	closeErr := s.Close()
+	_ = s.Close()
 
 	s.workers.Wait()
 
-	return errors.Join(
-		cause,
-		closeErr,
-	)
+	return cause
 }
 
 func (p *Proxy) createSession(

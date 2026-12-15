@@ -125,9 +125,6 @@ func (p *Proxy) waitForClient(
 	case <-ctx.Done():
 		return nil, ctx.Err()
 
-	case <-p.lifecycleCtx.Done():
-		return nil, ErrProxyClosed
-
 	case <-p.serverDone:
 		p.mu.Lock()
 		defer p.mu.Unlock()

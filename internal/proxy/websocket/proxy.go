@@ -30,15 +30,13 @@ type Proxy struct {
 	server   *http.Server
 	client   *http.Client
 
-	lifecycleCtx context.Context
-	cancel       context.CancelFunc
-
 	mu         sync.Mutex
 	started    bool
 	closed     bool
 	accepting  bool
 	upstream   *ws.Conn
 	downstream *ws.Conn
+	runCancel  context.CancelCauseFunc
 
 	downstreamToUpstreamPipeline *engine.Pipeline
 	upstreamToDownstreamPipeline *engine.Pipeline
@@ -120,10 +118,6 @@ func New(
 		return nil, err
 	}
 
-	lifecycleCtx, cancel := context.WithCancel(
-		context.Background(),
-	)
-
 	proxy := &Proxy{
 		options:  options,
 		listener: listener,
@@ -131,9 +125,6 @@ func New(
 
 		downstreamToUpstreamPipeline: downstreamToUpstreamPipeline,
 		upstreamToDownstreamPipeline: upstreamToDownstreamPipeline,
-
-		lifecycleCtx: lifecycleCtx,
-		cancel:       cancel,
 
 		clientReady: make(chan struct{}),
 		serverDone:  make(chan struct{}),
@@ -151,7 +142,9 @@ func New(
 	return proxy, nil
 }
 
-func (p *Proxy) markStarted() error {
+func (p *Proxy) markStarted(
+	cancel context.CancelCauseFunc,
+) error {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 
@@ -164,6 +157,7 @@ func (p *Proxy) markStarted() error {
 	}
 
 	p.started = true
+	p.runCancel = cancel
 
 	return nil
 }
@@ -174,6 +168,10 @@ func (p *Proxy) Close() error {
 
 		p.closed = true
 
+		if p.runCancel != nil {
+			p.runCancel(ErrProxyClosed)
+		}
+
 		downstream := p.downstream
 		upstream := p.upstream
 		activeSession := p.session
@@ -182,8 +180,6 @@ func (p *Proxy) Close() error {
 		p.upstream = nil
 
 		p.mu.Unlock()
-
-		p.cancel()
 
 		listenerErr := p.listener.Close()
 

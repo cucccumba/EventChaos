@@ -1,6 +1,7 @@
 package websocket
 
 import (
+	"context"
 	"errors"
 	"net"
 	"testing"
@@ -90,12 +91,6 @@ func TestProxyClose(t *testing.T) {
 		_ = conn.Close()
 		t.Fatal("listener is still accepting connections")
 	}
-
-	select {
-	case <-proxy.lifecycleCtx.Done():
-	default:
-		t.Fatal("lifecycle context was not cancelled")
-	}
 }
 
 func TestProxyCloseIdempotent(t *testing.T) {
@@ -110,12 +105,14 @@ func TestProxyCloseIdempotent(t *testing.T) {
 
 func TestProxyMarkStarted(t *testing.T) {
 	proxy := newTestProxy(t)
+	_, cancel := context.WithCancelCause(t.Context())
+	defer cancel(nil)
 
-	if err := proxy.markStarted(); err != nil {
+	if err := proxy.markStarted(cancel); err != nil {
 		t.Fatal(err)
 	}
 
-	err := proxy.markStarted()
+	err := proxy.markStarted(cancel)
 
 	if !errors.Is(err, ErrProxyAlreadyStarted) {
 		t.Fatalf(
@@ -127,12 +124,14 @@ func TestProxyMarkStarted(t *testing.T) {
 
 func TestProxyStartAfterClose(t *testing.T) {
 	proxy := newTestProxy(t)
+	_, cancel := context.WithCancelCause(t.Context())
+	defer cancel(nil)
 
 	if err := proxy.Close(); err != nil {
 		t.Fatal(err)
 	}
 
-	err := proxy.markStarted()
+	err := proxy.markStarted(cancel)
 
 	if !errors.Is(err, ErrProxyClosed) {
 		t.Fatalf(
