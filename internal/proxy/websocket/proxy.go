@@ -73,10 +73,20 @@ func New(
 		return nil, err
 	}
 
+	downstreamToUpstreamSeed := deriveDirectionalSeed(
+		options.Seed,
+		DownstreamToUpstream,
+	)
+
+	upstreamToDownstreamSeed := deriveDirectionalSeed(
+		options.Seed,
+		UpstreamToDownstream,
+	)
+
 	downstreamToUpstreamPipeline, err := buildPipeline(
 		DownstreamToUpstream,
 		options.DownstreamToUpstream,
-		options.Seed,
+		downstreamToUpstreamSeed,
 	)
 	if err != nil {
 		return nil, err
@@ -85,7 +95,7 @@ func New(
 	upstreamToDownstreamPipeline, err := buildPipeline(
 		UpstreamToDownstream,
 		options.UpstreamToDownstream,
-		options.Seed,
+		upstreamToDownstreamSeed,
 	)
 	if err != nil {
 		return nil, err
