@@ -11,7 +11,7 @@ import (
 )
 
 // ErrReadQueueFull indicates that the reader cannot buffer another message.
-var ErrReadQueueFull = errors.New("websocket source read queue is full")
+var ErrReadQueueFull = errors.New("websocket read queue is full")
 
 // Reader buffers application messages while keeping the WebSocket read loop
 // active for ping/pong handling. One Run and one Next caller per Reader.

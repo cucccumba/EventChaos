@@ -53,6 +53,16 @@ type OperationError struct {
 }
 
 func (e *OperationError) Error() string {
+	var closeErr ws.CloseError
+
+	if errors.As(e.Err, &closeErr) {
+		return fmt.Sprintf(
+			"%s websocket event: close status %d",
+			e.Operation,
+			closeErr.Code,
+		)
+	}
+
 	return fmt.Sprintf(
 		"%s websocket event: %v",
 		e.Operation,
