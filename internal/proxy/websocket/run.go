@@ -4,14 +4,35 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 )
 
 func (p *Proxy) Run(
 	ctx context.Context,
-) (err error) {
+) (stats ProxyStats, err error) {
 	if err := p.markStarted(); err != nil {
-		return err
+		return stats, err
 	}
+
+	started := time.Now()
+
+	stats.Seed = p.options.Seed
+
+	stats.DownstreamToUpstream.Seed =
+		deriveDirectionalSeed(
+			p.options.Seed,
+			DownstreamToUpstream,
+		)
+
+	stats.UpstreamToDownstream.Seed =
+		deriveDirectionalSeed(
+			p.options.Seed,
+			UpstreamToDownstream,
+		)
+
+	defer func() {
+		stats.Duration = time.Since(started)
+	}()
 
 	defer func() {
 		err = errors.Join(err, p.Close())
@@ -33,7 +54,7 @@ func (p *Proxy) Run(
 	}
 
 	if err := runCtx.Err(); err != nil {
-		return context.Cause(runCtx)
+		return stats, context.Cause(runCtx)
 	}
 
 	go p.serve()
@@ -62,10 +83,10 @@ func (p *Proxy) Run(
 	downstream, err := p.waitForClient(runCtx)
 	if err != nil {
 		if runCtx.Err() != nil {
-			return context.Cause(runCtx)
+			return stats, context.Cause(runCtx)
 		}
 
-		return fmt.Errorf(
+		return stats, fmt.Errorf(
 			"wait for downstream client: %w",
 			err,
 		)
@@ -74,10 +95,10 @@ func (p *Proxy) Run(
 	upstream, err := p.connectUpstream(runCtx)
 	if err != nil {
 		if runCtx.Err() != nil {
-			return context.Cause(runCtx)
+			return stats, context.Cause(runCtx)
 		}
 
-		return err
+		return stats, err
 	}
 
 	s, err := p.createSession(
@@ -87,21 +108,31 @@ func (p *Proxy) Run(
 	)
 	if err != nil {
 		if runCtx.Err() != nil {
-			return context.Cause(runCtx)
+			return stats, context.Cause(runCtx)
 		}
 
-		return err
+		return stats, err
 	}
+
+	stats.SessionStarted = true
+
+	sessionStarted := time.Now()
 
 	sessionErr := s.Run(runCtx)
 
+	stats.SessionDuration = time.Since(
+		sessionStarted,
+	)
+
+	s.collectStats(&stats)
+
 	if p.lifecycleCtx.Err() != nil &&
 		ctx.Err() == nil {
-		return errors.Join(
+		return stats, errors.Join(
 			ErrProxyClosed,
 			sessionErr,
 		)
 	}
 
-	return sessionErr
+	return stats, sessionErr
 }

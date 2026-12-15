@@ -176,3 +176,13 @@ func (p *Proxy) createSession(
 
 	return s, nil
 }
+
+func (s *session) collectStats(
+	stats *ProxyStats,
+) {
+	stats.DownstreamToUpstream.Stats =
+		s.downstreamToUpstream.stats
+
+	stats.UpstreamToDownstream.Stats =
+		s.upstreamToDownstream.stats
+}

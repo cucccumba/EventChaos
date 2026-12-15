@@ -22,7 +22,9 @@ func TestProxyAcceptsDownstream(t *testing.T) {
 	done := make(chan error, 1)
 
 	go func() {
-		done <- proxy.Run(ctx)
+		_, err := proxy.Run(ctx)
+
+		done <- err
 	}()
 
 	conn, _, err := ws.Dial(
@@ -66,7 +68,9 @@ func TestProxyRejectsSecondClient(t *testing.T) {
 	done := make(chan error, 1)
 
 	go func() {
-		done <- proxy.Run(ctx)
+		_, err := proxy.Run(ctx)
+
+		done <- err
 	}()
 
 	defer func() {
@@ -134,7 +138,7 @@ func TestProxyAcceptTimeout(t *testing.T) {
 	)
 	defer cancel()
 
-	err = proxy.Run(ctx)
+	_, err = proxy.Run(ctx)
 
 	if !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf(
