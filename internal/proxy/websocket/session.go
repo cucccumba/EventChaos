@@ -25,6 +25,7 @@ type session struct {
 
 	closeOnce sync.Once
 	closeErr  error
+	done      chan struct{}
 
 	termination SessionTermination
 }
@@ -66,6 +67,8 @@ func newSession(
 			options.Downstream.WriteTimeout,
 			upstreamToDownstreamPipeline,
 		),
+
+		done: make(chan struct{}),
 	}
 }
 
@@ -108,8 +111,36 @@ func (s *session) startWorkers(
 	}()
 }
 
-func (s *session) Close() error {
+func (s *session) shutdown(
+	policy closePolicy,
+) error {
 	s.closeOnce.Do(func() {
+		if policy.mode == closeGraceful {
+			switch policy.endpoint {
+			case EndpointDownstream:
+				s.closeErr = errors.Join(
+					closeConnection(s.upstream),
+					gracefulCloseConnection(
+						s.downstream,
+						policy.code,
+					),
+				)
+
+				return
+
+			case EndpointUpstream:
+				s.closeErr = errors.Join(
+					closeConnection(s.downstream),
+					gracefulCloseConnection(
+						s.upstream,
+						policy.code,
+					),
+				)
+
+				return
+			}
+		}
+
 		s.closeErr = errors.Join(
 			closeConnection(s.downstream),
 			closeConnection(s.upstream),
@@ -119,10 +150,18 @@ func (s *session) Close() error {
 	return s.closeErr
 }
 
+func (s *session) wait() error {
+	<-s.done
+
+	return s.closeErr
+}
+
 func (s *session) Run(
 	ctx context.Context,
 	cancel context.CancelCauseFunc,
 ) error {
+	defer close(s.done)
+
 	s.startWorkers(
 		ctx,
 		cancel,
@@ -134,9 +173,17 @@ func (s *session) Run(
 
 	s.termination = classifyTermination(cause)
 
-	_ = s.Close()
+	policy := selectClosePolicy(
+		s.termination,
+	)
+
+	_ = s.shutdown(policy)
 
 	s.workers.Wait()
+
+	if s.termination.IsNormal() {
+		return nil
+	}
 
 	return cause
 }

@@ -197,7 +197,7 @@ func (p *Proxy) Close() error {
 		var sessionErr error
 
 		if activeSession != nil {
-			sessionErr = activeSession.Close()
+			sessionErr = activeSession.wait()
 		}
 
 		downstreamErr := closeConnection(downstream)
