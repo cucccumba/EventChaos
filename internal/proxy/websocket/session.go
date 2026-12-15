@@ -7,6 +7,7 @@ import (
 
 	ws "github.com/coder/websocket"
 
+	"github.com/cucccumba/eventchaos/internal/engine"
 	transport "github.com/cucccumba/eventchaos/internal/transport/websocket"
 )
 
@@ -30,6 +31,8 @@ func newSession(
 	options Options,
 	downstream *ws.Conn,
 	upstream *ws.Conn,
+	downstreamToUpstreamPipeline *engine.Pipeline,
+	upstreamToDownstreamPipeline *engine.Pipeline,
 ) *session {
 	downstreamReader := transport.NewReader(
 		options.Downstream.ReadBuffer,
@@ -51,6 +54,7 @@ func newSession(
 			downstreamReader,
 			upstream,
 			options.Upstream.WriteTimeout,
+			downstreamToUpstreamPipeline,
 		),
 
 		upstreamToDownstream: newDirection(
@@ -58,6 +62,7 @@ func newSession(
 			upstreamReader,
 			downstream,
 			options.Downstream.WriteTimeout,
+			upstreamToDownstreamPipeline,
 		),
 	}
 }
@@ -157,12 +162,17 @@ func (p *Proxy) createSession(
 		p.options,
 		downstream,
 		upstream,
+		p.downstreamToUpstreamPipeline,
+		p.upstreamToDownstreamPipeline,
 	)
 
 	p.session = s
 
 	p.downstream = nil
 	p.upstream = nil
+
+	p.downstreamToUpstreamPipeline = nil
+	p.upstreamToDownstreamPipeline = nil
 
 	return s, nil
 }

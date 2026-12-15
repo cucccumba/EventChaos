@@ -9,6 +9,7 @@ import (
 	"sync"
 
 	ws "github.com/coder/websocket"
+	"github.com/cucccumba/eventchaos/internal/engine"
 	transport "github.com/cucccumba/eventchaos/internal/transport/websocket"
 )
 
@@ -38,6 +39,9 @@ type Proxy struct {
 	accepting  bool
 	upstream   *ws.Conn
 	downstream *ws.Conn
+
+	downstreamToUpstreamPipeline *engine.Pipeline
+	upstreamToDownstreamPipeline *engine.Pipeline
 
 	session *session
 
@@ -69,6 +73,24 @@ func New(
 		return nil, err
 	}
 
+	downstreamToUpstreamPipeline, err := buildPipeline(
+		DownstreamToUpstream,
+		options.DownstreamToUpstream,
+		options.Seed,
+	)
+	if err != nil {
+		return nil, err
+	}
+
+	upstreamToDownstreamPipeline, err := buildPipeline(
+		UpstreamToDownstream,
+		options.UpstreamToDownstream,
+		options.Seed,
+	)
+	if err != nil {
+		return nil, err
+	}
+
 	var lc net.ListenConfig
 
 	listener, err := lc.Listen(
@@ -96,6 +118,9 @@ func New(
 		options:  options,
 		listener: listener,
 		client:   transport.NewHTTPClient(nil),
+
+		downstreamToUpstreamPipeline: downstreamToUpstreamPipeline,
+		upstreamToDownstreamPipeline: upstreamToDownstreamPipeline,
 
 		lifecycleCtx: lifecycleCtx,
 		cancel:       cancel,

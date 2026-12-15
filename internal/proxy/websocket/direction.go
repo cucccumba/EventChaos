@@ -30,6 +30,7 @@ func newDirection(
 	reader *transport.Reader,
 	destination *ws.Conn,
 	writeTimeout time.Duration,
+	pipeline *engine.Pipeline,
 ) *direction {
 	source := newDirectionSource(reader)
 
@@ -37,8 +38,6 @@ func newDirection(
 		destination,
 		writeTimeout,
 	)
-
-	pipeline := engine.NewPipeline()
 
 	executor := engine.New(
 		source,

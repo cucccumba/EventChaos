@@ -14,6 +14,11 @@ import (
 type Options struct {
 	Upstream   UpstreamOptions
 	Downstream DownstreamOptions
+
+	Seed int64
+
+	DownstreamToUpstream DirectionOptions
+	UpstreamToDownstream DirectionOptions
 }
 
 type UpstreamOptions struct {

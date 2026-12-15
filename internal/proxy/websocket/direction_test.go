@@ -135,6 +135,7 @@ func TestDirectionsUseIndependentEngines(t *testing.T) {
 		nil,
 		nil,
 		time.Second,
+		engine.NewPipeline(),
 	)
 
 	second := newDirection(
@@ -142,6 +143,7 @@ func TestDirectionsUseIndependentEngines(t *testing.T) {
 		nil,
 		nil,
 		time.Second,
+		engine.NewPipeline(),
 	)
 
 	if first.executor == second.executor {
