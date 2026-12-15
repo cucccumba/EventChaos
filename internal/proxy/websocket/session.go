@@ -17,8 +17,9 @@ type session struct {
 	downstream *ws.Conn
 	upstream   *ws.Conn
 
-	downstreamReader *transport.Reader
-	upstreamReader   *transport.Reader
+	downstreamReader   *transport.Reader
+	downstreamFinished context.Context
+	upstreamReader     *transport.Reader
 
 	downstreamToUpstream *direction
 	upstreamToDownstream *direction
@@ -38,7 +39,7 @@ type session struct {
 
 func newSession(
 	options Options,
-	downstream *ws.Conn,
+	downstream *acceptedDownstream,
 	upstream *ws.Conn,
 	downstreamToUpstreamPipeline *engine.Pipeline,
 	upstreamToDownstreamPipeline *engine.Pipeline,
@@ -46,24 +47,21 @@ func newSession(
 	if options.DrainTimeout == 0 {
 		options.DrainTimeout = defaultDrainTimeout
 	}
-	downstreamReader := transport.NewReader(
-		options.Downstream.ReadBuffer,
-	)
-
 	upstreamReader := transport.NewReader(
 		options.Upstream.ReadBuffer,
 	)
 
 	return &session{
-		downstream: downstream,
+		downstream: downstream.conn,
 		upstream:   upstream,
 
-		downstreamReader: downstreamReader,
-		upstreamReader:   upstreamReader,
+		downstreamReader:   downstream.reader,
+		downstreamFinished: downstream.finished,
+		upstreamReader:     upstreamReader,
 
 		downstreamToUpstream: newDirection(
 			DownstreamToUpstream,
-			downstreamReader,
+			downstream.reader,
 			upstream,
 			options.Upstream.WriteTimeout,
 			downstreamToUpstreamPipeline,
@@ -72,7 +70,7 @@ func newSession(
 		upstreamToDownstream: newDirection(
 			UpstreamToDownstream,
 			upstreamReader,
-			downstream,
+			downstream.conn,
 			options.Downstream.WriteTimeout,
 			upstreamToDownstreamPipeline,
 		),
@@ -89,14 +87,16 @@ func (s *session) startWorkers(
 	requests, stopRequests := context.WithCancel(ctx)
 	responses, stopResponses := context.WithCancel(ctx)
 
-	s.startDirection(
-		requests, s.downstreamToUpstream, s.downstreamReader,
-		s.downstream, stopResponses, cancel,
-	)
-	s.startDirection(
-		responses, s.upstreamToDownstream, s.upstreamReader,
-		s.upstream, stopRequests, cancel,
-	)
+	s.workers.Go(func() {
+		err := s.upstreamReader.Run(s.upstream)
+		s.finishRead(responses, UpstreamToDownstream, err, stopRequests, cancel)
+	})
+	s.workers.Go(func() {
+		<-s.downstreamFinished.Done()
+		s.finishRead(requests, DownstreamToUpstream, context.Cause(s.downstreamFinished), stopResponses, cancel)
+	})
+	s.startForwarder(requests, s.downstreamToUpstream, cancel)
+	s.startForwarder(responses, s.upstreamToDownstream, cancel)
 }
 
 func (s *session) shutdown(
@@ -186,7 +186,7 @@ func (s *session) Run(
 
 func (p *Proxy) createSession(
 	ctx context.Context,
-	downstream *ws.Conn,
+	downstream *acceptedDownstream,
 	upstream *ws.Conn,
 ) (*session, error) {
 	p.mu.Lock()
@@ -241,12 +241,9 @@ func (s *session) collectStats(
 		s.upstreamDiscarded.Bytes
 }
 
-func (s *session) startDirection(
+func (s *session) startForwarder(
 	ctx context.Context,
 	forward *direction,
-	reader *transport.Reader,
-	conn *ws.Conn,
-	stopReverse context.CancelFunc,
 	cancel context.CancelCauseFunc,
 ) {
 	s.workers.Go(func() {
@@ -263,31 +260,33 @@ func (s *session) startDirection(
 		}
 		cancel(err)
 	})
+}
 
-	s.workers.Go(func() {
-		err := reader.Run(conn)
-		cause := &DirectionError{
-			Direction: forward.name,
-			Err:       &OperationError{Operation: OperationRead, Err: err},
-		}
-		if ws.CloseStatus(err) == ws.StatusNormalClosure {
-			stopReverse()
-			// Next returns this close error after the last queued event.
-			// The forwarder then ends the session without invoking Flush.
-			timer := time.NewTimer(s.drainTimeout)
-			defer timer.Stop()
-			select {
-			case <-ctx.Done():
-				// The session ended or the receiving peer also closed.
-			case <-timer.C:
-				cause.Err = &OperationError{
-					Operation: OperationDrain,
-					Err:       context.DeadlineExceeded,
-				}
+func (s *session) finishRead(
+	ctx context.Context, direction Direction, err error,
+	stopReverse context.CancelFunc, cancel context.CancelCauseFunc,
+) {
+	cause := &DirectionError{
+		Direction: direction,
+		Err:       &OperationError{Operation: OperationRead, Err: err},
+	}
+	if ws.CloseStatus(err) == ws.StatusNormalClosure {
+		stopReverse()
+		// Next returns this close error after the last queued event.
+		// The forwarder then ends the session without invoking Flush.
+		timer := time.NewTimer(s.drainTimeout)
+		defer timer.Stop()
+		select {
+		case <-ctx.Done():
+			// The session ended or the receiving peer also closed.
+		case <-timer.C:
+			cause.Err = &OperationError{
+				Operation: OperationDrain,
+				Err:       context.DeadlineExceeded,
 			}
 		}
-		cancel(cause)
-	})
+	}
+	cancel(cause)
 }
 
 // releaseResources releases runtime references after
@@ -297,5 +296,6 @@ func (s *session) releaseResources() {
 	s.upstream = nil
 
 	s.downstreamReader = nil
+	s.downstreamFinished = nil
 	s.upstreamReader = nil
 }

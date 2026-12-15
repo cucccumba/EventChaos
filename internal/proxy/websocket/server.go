@@ -8,7 +8,15 @@ import (
 	"net/http"
 
 	ws "github.com/coder/websocket"
+	transport "github.com/cucccumba/eventchaos/internal/transport/websocket"
 )
+
+type acceptedDownstream struct {
+	conn   *ws.Conn
+	reader *transport.Reader
+	// The cancellation cause is the terminal socket read error.
+	finished context.Context
+}
 
 func (p *Proxy) handleRequest(
 	w http.ResponseWriter,
@@ -82,11 +90,14 @@ func (p *Proxy) handleRequest(
 		p.options.Downstream.MaxMessageSize,
 	)
 
-	p.downstream = conn
+	finished, finish := context.WithCancelCause(context.Background())
+	reader := transport.NewReader(p.options.Downstream.ReadBuffer)
+	p.downstream = &acceptedDownstream{conn: conn, reader: reader, finished: finished}
 
 	close(p.clientReady)
 
 	p.mu.Unlock()
+	finish(reader.Run(conn))
 }
 
 func (p *Proxy) serve() {
@@ -113,7 +124,7 @@ func (p *Proxy) serve() {
 
 func (p *Proxy) waitForClient(
 	ctx context.Context,
-) (*ws.Conn, error) {
+) (*acceptedDownstream, error) {
 	ctx, cancel := context.WithTimeout(
 		ctx,
 		p.options.Downstream.AcceptTimeout,

@@ -35,7 +35,7 @@ type Proxy struct {
 	closed     bool
 	accepting  bool
 	upstream   *ws.Conn
-	downstream *ws.Conn
+	downstream *acceptedDownstream
 	runCancel  context.CancelCauseFunc
 
 	downstreamToUpstreamPipeline *engine.Pipeline
@@ -210,7 +210,10 @@ func (p *Proxy) Close() error {
 			sessionErr = activeSession.wait()
 		}
 
-		downstreamErr := closeConnection(downstream)
+		var downstreamErr error
+		if downstream != nil {
+			downstreamErr = closeConnection(downstream.conn)
+		}
 		upstreamErr := closeConnection(upstream)
 
 		p.workers.Wait()

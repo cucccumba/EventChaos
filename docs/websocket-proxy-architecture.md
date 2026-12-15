@@ -47,8 +47,11 @@ have bounded timeouts. Each connection has a bounded read queue.
 ## Session lifecycle (planned)
 
 1. Accept downstream handshake and reserve the single session slot.
-2. Establish upstream WebSocket, with a bounded dial timeout.
-3. Start independent read and forward loops.
+2. Start the downstream reader and establish the upstream WebSocket with a
+   bounded dial timeout. The reader services ping/pong and queues application
+   messages during the handshake. Its termination cancels the pending dial.
+3. Start the upstream reader and both forwarding pipelines. Downstream
+   forwarding consumes the same queue that was filled during the handshake.
 4. When a peer sends close code 1000, stop forwarding to that peer. Finish
    processing its in-flight message and read queue through the usual pipeline
    before propagating the close to the remaining peer. A single drain timeout

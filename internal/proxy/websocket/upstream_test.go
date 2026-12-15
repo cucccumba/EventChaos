@@ -54,6 +54,97 @@ func newTestUpstream(
 	), accepted
 }
 
+// Hold the upstream HTTP request before upgrade until the test releases it.
+func proxyDuringDial(t *testing.T, ctx context.Context) (
+	client *ws.Conn, release chan struct{}, canceled <-chan struct{},
+	accepted <-chan *ws.Conn, done <-chan proxyRunResult,
+) {
+	t.Helper()
+	started := make(chan struct{})
+	release = make(chan struct{})
+	requestCanceled := make(chan struct{})
+	peers := make(chan *ws.Conn, 1)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		close(started)
+		select {
+		case <-release:
+			peer, err := ws.Accept(w, r, nil)
+			if err == nil {
+				peers <- peer
+			}
+		case <-r.Context().Done():
+			close(requestCanceled)
+		}
+	}))
+	t.Cleanup(server.Close)
+	options := validOptions()
+	options.Downstream.ListenAddress = "127.0.0.1:0"
+	options.Upstream.URL = "ws" + strings.TrimPrefix(server.URL, "http")
+	proxy, err := New(ctx, options)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = proxy.Close() })
+	done = runProxyAsync(ctx, proxy)
+	client, _, err = ws.Dial(ctx, proxy.URL(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = client.CloseNow() })
+	select {
+	case <-started:
+	case <-ctx.Done():
+		t.Fatal("upstream handshake did not start")
+	}
+	return client, release, requestCanceled, peers, done
+}
+
+func TestProxyDownstreamPingDuringUpstreamDial(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	client, release, _, accepted, _ := proxyDuringDial(t, ctx)
+	writeMessage(t, ctx, client, ws.MessageText, []byte("first"))
+	writeMessage(t, ctx, client, ws.MessageText, []byte("second"))
+	client.CloseRead(ctx)
+	if err := client.Ping(ctx); err != nil {
+		t.Fatalf("ping during upstream handshake: %v", err)
+	}
+	close(release)
+	select {
+	case peer := <-accepted:
+		defer peer.CloseNow()
+		assertMessage(t, ctx, peer, ws.MessageText, []byte("first"))
+		assertMessage(t, ctx, peer, ws.MessageText, []byte("second"))
+	case <-ctx.Done():
+		t.Fatal("upstream handshake did not finish")
+	}
+}
+
+func TestProxyDownstreamDisconnectCancelsUpstreamDial(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	client, _, canceled, _, done := proxyDuringDial(t, ctx)
+	writeMessage(t, ctx, client, ws.MessageText, []byte("queued"))
+	if err := client.CloseNow(); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-canceled:
+	case <-ctx.Done():
+		t.Fatal("upstream request survived downstream disconnect")
+	}
+	select {
+	case result := <-done:
+		term := result.stats.Termination
+		if result.err == nil || result.stats.SessionStarted || term.Phase != PhaseUpstreamConnect ||
+			term.Operation != OperationRead || term.Endpoint != EndpointDownstream {
+			t.Fatalf("unexpected termination %+v, error %v", term, result.err)
+		}
+	case <-ctx.Done():
+		t.Fatal("proxy did not stop")
+	}
+}
+
 func TestProxyConnectsUpstream(t *testing.T) {
 	upstreamURL, accepted := newTestUpstream(t)
 

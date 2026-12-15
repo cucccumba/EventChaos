@@ -38,6 +38,7 @@ func (p *Proxy) Run(
 	serverStarted := false
 
 	var watcherDone chan struct{}
+	var downstream *acceptedDownstream
 
 	defer func() {
 		cancel(nil)
@@ -50,6 +51,11 @@ func (p *Proxy) Run(
 			err,
 			p.Close(),
 		)
+		if downstream != nil && !stats.SessionStarted {
+			discarded := downstream.reader.DiscardBuffered()
+			stats.DownstreamToUpstream.DiscardedReadEvents = discarded.Events
+			stats.DownstreamToUpstream.DiscardedReadBytes = discarded.Bytes
+		}
 
 		if serverStarted {
 			<-p.serverDone
@@ -59,7 +65,7 @@ func (p *Proxy) Run(
 	}()
 
 	defer func() {
-		if !stats.SessionStarted && err != nil {
+		if !stats.SessionStarted && stats.Termination.Reason == "" && err != nil {
 			stats.Termination =
 				classifyPreSessionTermination(
 					phase,
@@ -90,7 +96,7 @@ func (p *Proxy) Run(
 
 	phase = PhaseAccept
 
-	downstream, err := p.waitForClient(runCtx)
+	downstream, err = p.waitForClient(runCtx)
 	if err != nil {
 		if runCtx.Err() != nil {
 			return stats, context.Cause(runCtx)
@@ -104,7 +110,25 @@ func (p *Proxy) Run(
 
 	phase = PhaseUpstreamConnect
 
-	upstream, err := p.connectUpstream(runCtx)
+	dialCtx, stopDial := context.WithCancelCause(runCtx)
+	stopOnDisconnect := context.AfterFunc(downstream.finished, func() {
+		stopDial(context.Cause(downstream.finished))
+	})
+	upstream, err := p.connectUpstream(dialCtx)
+	stopOnDisconnect()
+	stopDial(nil)
+	if runCtx.Err() == nil && downstream.finished.Err() != nil {
+		readErr := &DirectionError{
+			Direction: DownstreamToUpstream,
+			Err:       &OperationError{Operation: OperationRead, Err: context.Cause(downstream.finished)},
+		}
+		stats.Termination = classifyTermination(readErr)
+		stats.Termination.Phase = phase
+		if stats.Termination.IsNormal() {
+			return stats, nil
+		}
+		return stats, readErr
+	}
 	if err != nil {
 		if runCtx.Err() != nil {
 			return stats, context.Cause(runCtx)
