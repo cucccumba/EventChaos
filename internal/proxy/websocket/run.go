@@ -40,17 +40,6 @@ func (p *Proxy) Run(
 	var watcherDone chan struct{}
 
 	defer func() {
-		// Capture the primary termination before
-		// cleanup changes the execution context.
-		if !stats.SessionStarted && err != nil {
-			stats.Termination =
-				classifyPreSessionTermination(
-					phase,
-					err,
-					runCtx.Err() != nil,
-				)
-		}
-
 		cancel(nil)
 
 		if watcherDone != nil {
