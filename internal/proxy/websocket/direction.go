@@ -21,8 +21,8 @@ const (
 type direction struct {
 	name Direction
 
-	source engine.Source
-	sink   engine.Sink
+	executor *engine.Engine
+	stats    engine.Stats
 }
 
 func newDirection(
@@ -31,43 +31,41 @@ func newDirection(
 	destination *ws.Conn,
 	writeTimeout time.Duration,
 ) *direction {
+	source := newDirectionSource(reader)
+
+	sink := newDirectionSink(
+		destination,
+		writeTimeout,
+	)
+
+	pipeline := engine.NewPipeline()
+
+	executor := engine.New(
+		source,
+		pipeline,
+		sink,
+	)
+
 	return &direction{
-		name: name,
-
-		source: newDirectionSource(
-			reader,
-		),
-
-		sink: newDirectionSink(
-			destination,
-			writeTimeout,
-		),
+		name:     name,
+		executor: executor,
 	}
 }
 
 func (d *direction) run(
 	ctx context.Context,
 ) error {
-	for {
-		if err := ctx.Err(); err != nil {
-			return err
-		}
+	stats, err := d.executor.Run(ctx)
 
-		ev, err := d.source.Next(ctx)
-		if err != nil {
-			return fmt.Errorf(
-				"%s: %w",
-				d.name,
-				err,
-			)
-		}
+	d.stats = stats
 
-		if err := d.sink.Publish(ctx, ev); err != nil {
-			return fmt.Errorf(
-				"%s: %w",
-				d.name,
-				err,
-			)
-		}
+	if err != nil {
+		return fmt.Errorf(
+			"%s: %w",
+			d.name,
+			err,
+		)
 	}
+
+	return nil
 }
