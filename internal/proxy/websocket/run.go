@@ -33,12 +33,51 @@ func (p *Proxy) Run(
 			UpstreamToDownstream,
 		)
 
+	phase := PhaseStartup
+
+	serverStarted := false
+
+	var watcherDone chan struct{}
+
 	defer func() {
+		// Capture the primary termination before
+		// cleanup changes the execution context.
+		if !stats.SessionStarted && err != nil {
+			stats.Termination =
+				classifyPreSessionTermination(
+					phase,
+					err,
+					runCtx.Err() != nil,
+				)
+		}
+
+		cancel(nil)
+
+		if watcherDone != nil {
+			<-watcherDone
+		}
+
+		err = errors.Join(
+			err,
+			p.Close(),
+		)
+
+		if serverStarted {
+			<-p.serverDone
+		}
+
 		stats.Duration = time.Since(started)
 	}()
 
 	defer func() {
-		err = errors.Join(err, p.Close())
+		if !stats.SessionStarted && err != nil {
+			stats.Termination =
+				classifyPreSessionTermination(
+					phase,
+					err,
+					runCtx.Err() != nil,
+				)
+		}
 	}()
 
 	if runCtx.Err() != nil {
@@ -47,12 +86,9 @@ func (p *Proxy) Run(
 
 	go p.serve()
 
-	defer func() {
-		_ = p.Close()
-		<-p.serverDone
-	}()
+	serverStarted = true
 
-	watcherDone := make(chan struct{})
+	watcherDone = make(chan struct{})
 
 	go func() {
 		defer close(watcherDone)
@@ -63,10 +99,7 @@ func (p *Proxy) Run(
 		)
 	}()
 
-	defer func() {
-		cancel(nil)
-		<-watcherDone
-	}()
+	phase = PhaseAccept
 
 	downstream, err := p.waitForClient(runCtx)
 	if err != nil {
@@ -80,6 +113,8 @@ func (p *Proxy) Run(
 		)
 	}
 
+	phase = PhaseUpstreamConnect
+
 	upstream, err := p.connectUpstream(runCtx)
 	if err != nil {
 		if runCtx.Err() != nil {
@@ -88,6 +123,8 @@ func (p *Proxy) Run(
 
 		return stats, err
 	}
+
+	phase = PhaseSession
 
 	s, err := p.createSession(
 		runCtx,
@@ -117,6 +154,7 @@ func (p *Proxy) Run(
 	s.collectStats(&stats)
 
 	stats.Termination = s.termination
+	stats.Termination.Phase = PhaseSession
 
 	return stats, sessionErr
 }

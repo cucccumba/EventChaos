@@ -53,6 +53,10 @@ func newDirection(
 func (d *direction) run(
 	ctx context.Context,
 ) error {
+	defer func() {
+		d.executor = nil
+	}()
+
 	stats, err := d.executor.Run(ctx)
 
 	d.stats = stats

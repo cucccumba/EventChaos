@@ -188,6 +188,8 @@ func (s *session) Run(
 	s.upstreamDiscarded =
 		s.upstreamReader.DiscardBuffered()
 
+	s.releaseResources()
+
 	if s.termination.IsNormal() {
 		return nil
 	}
@@ -275,4 +277,14 @@ func (s *session) runReader(
 			Err:       err,
 		},
 	})
+}
+
+// releaseResources releases runtime references after
+// all session workers have terminated.
+func (s *session) releaseResources() {
+	s.downstream = nil
+	s.upstream = nil
+
+	s.downstreamReader = nil
+	s.upstreamReader = nil
 }

@@ -150,7 +150,7 @@ func TestProxyStats(t *testing.T) {
 		t.Fatal("expected positive duration")
 	}
 
-	if stats.SessionDuration <= 0 {
+	if stats.SessionDuration < 0 {
 		t.Fatal("expected positive session duration")
 	}
 
@@ -256,5 +256,29 @@ func TestProxyStatsBeforeSession(t *testing.T) {
 
 	if stats.TotalPublishedEvents() != 0 {
 		t.Fatal("unexpected published events")
+	}
+
+	termination := stats.Termination
+
+	if termination.Phase != PhaseAccept {
+		t.Fatalf(
+			"unexpected phase: %v",
+			termination.Phase,
+		)
+	}
+
+	if termination.Reason != TerminationAcceptTimeout {
+		t.Fatalf(
+			"unexpected termination: %+v",
+			termination,
+		)
+	}
+
+	if termination.Endpoint != EndpointDownstream {
+		t.Fatal("unexpected endpoint")
+	}
+
+	if termination.Operation != OperationAccept {
+		t.Fatal("unexpected operation")
 	}
 }

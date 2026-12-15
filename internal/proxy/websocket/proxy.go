@@ -99,6 +99,11 @@ func New(
 		return nil, err
 	}
 
+	// Transformer factories are only needed during
+	// pipeline construction.
+	options.DownstreamToUpstream.TransformerFactory = nil
+	options.UpstreamToDownstream.TransformerFactory = nil
+
 	var lc net.ListenConfig
 
 	listener, err := lc.Listen(
@@ -170,6 +175,8 @@ func (p *Proxy) Close() error {
 
 		if p.runCancel != nil {
 			p.runCancel(ErrProxyClosed)
+
+			p.runCancel = nil
 		}
 
 		downstream := p.downstream
@@ -178,6 +185,9 @@ func (p *Proxy) Close() error {
 
 		p.downstream = nil
 		p.upstream = nil
+
+		p.downstreamToUpstreamPipeline = nil
+		p.upstreamToDownstreamPipeline = nil
 
 		p.mu.Unlock()
 

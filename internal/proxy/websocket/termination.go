@@ -42,6 +42,11 @@ const (
 	OperationConvert   Operation = "convert"
 )
 
+const (
+	OperationAccept  Operation = "accept"
+	OperationConnect Operation = "connect"
+)
+
 type OperationError struct {
 	Operation Operation
 	Err       error
@@ -77,6 +82,8 @@ func (e *DirectionError) Unwrap() error {
 }
 
 type SessionTermination struct {
+	Phase TerminationPhase
+
 	Reason    TerminationReason
 	Direction Direction
 	Endpoint  Endpoint
@@ -86,6 +93,23 @@ type SessionTermination struct {
 
 	Err error
 }
+
+type TerminationPhase string
+
+const (
+	PhaseStartup         TerminationPhase = "startup"
+	PhaseAccept          TerminationPhase = "accept"
+	PhaseUpstreamConnect TerminationPhase = "upstream_connect"
+	PhaseSession         TerminationPhase = "session"
+)
+
+const (
+	TerminationAcceptTimeout TerminationReason = "accept_timeout"
+
+	TerminationUpstreamConnectFailure TerminationReason = "upstream_connect_failure"
+
+	TerminationUpstreamConnectTimeout TerminationReason = "upstream_connect_timeout"
+)
 
 func (t SessionTermination) IsNormal() bool {
 	return t.Reason == TerminationNormalClose
@@ -205,6 +229,46 @@ func classifyTermination(
 		if result.Direction != "" {
 			result.Operation = OperationTransform
 			result.Reason = TerminationTransformerFailure
+		}
+	}
+
+	return result
+}
+
+func classifyPreSessionTermination(
+	phase TerminationPhase,
+	err error,
+	externalCancellation bool,
+) SessionTermination {
+	result := classifyTermination(err)
+
+	result.Phase = phase
+
+	if externalCancellation ||
+		errors.Is(err, ErrProxyClosed) ||
+		errors.Is(err, context.Canceled) {
+		return result
+	}
+
+	switch phase {
+	case PhaseAccept:
+		result.Endpoint = EndpointDownstream
+		result.Operation = OperationAccept
+
+		if errors.Is(err, context.DeadlineExceeded) {
+			result.Reason = TerminationAcceptTimeout
+		}
+
+	case PhaseUpstreamConnect:
+		result.Endpoint = EndpointUpstream
+		result.Operation = OperationConnect
+
+		if errors.Is(err, context.DeadlineExceeded) {
+			result.Reason =
+				TerminationUpstreamConnectTimeout
+		} else {
+			result.Reason =
+				TerminationUpstreamConnectFailure
 		}
 	}
 
