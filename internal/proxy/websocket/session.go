@@ -28,6 +28,9 @@ type session struct {
 	done      chan struct{}
 
 	termination SessionTermination
+
+	downstreamDiscarded transport.BufferStats
+	upstreamDiscarded   transport.BufferStats
 }
 
 func newSession(
@@ -78,21 +81,19 @@ func (s *session) startWorkers(
 ) {
 	s.workers.Add(4)
 
-	go func() {
-		defer s.workers.Done()
+	go s.runReader(
+		s.downstreamReader,
+		s.downstream,
+		DownstreamToUpstream,
+		cancel,
+	)
 
-		s.downstreamReader.Run(
-			s.downstream,
-		)
-	}()
-
-	go func() {
-		defer s.workers.Done()
-
-		s.upstreamReader.Run(
-			s.upstream,
-		)
-	}()
+	go s.runReader(
+		s.upstreamReader,
+		s.upstream,
+		UpstreamToDownstream,
+		cancel,
+	)
 
 	go func() {
 		defer s.workers.Done()
@@ -181,6 +182,12 @@ func (s *session) Run(
 
 	s.workers.Wait()
 
+	s.downstreamDiscarded =
+		s.downstreamReader.DiscardBuffered()
+
+	s.upstreamDiscarded =
+		s.upstreamReader.DiscardBuffered()
+
 	if s.termination.IsNormal() {
 		return nil
 	}
@@ -231,4 +238,41 @@ func (s *session) collectStats(
 
 	stats.UpstreamToDownstream.Stats =
 		s.upstreamToDownstream.stats
+
+	stats.DownstreamToUpstream.DiscardedReadEvents =
+		s.downstreamDiscarded.Events
+
+	stats.DownstreamToUpstream.DiscardedReadBytes =
+		s.downstreamDiscarded.Bytes
+
+	stats.UpstreamToDownstream.DiscardedReadEvents =
+		s.upstreamDiscarded.Events
+
+	stats.UpstreamToDownstream.DiscardedReadBytes =
+		s.upstreamDiscarded.Bytes
+}
+
+func (s *session) runReader(
+	reader *transport.Reader,
+	conn *ws.Conn,
+	direction Direction,
+	cancel context.CancelCauseFunc,
+) {
+	defer s.workers.Done()
+
+	err := reader.Run(conn)
+
+	if err == nil {
+		err = errors.New(
+			"websocket reader stopped unexpectedly",
+		)
+	}
+
+	cancel(&DirectionError{
+		Direction: direction,
+		Err: &OperationError{
+			Operation: OperationRead,
+			Err:       err,
+		},
+	})
 }

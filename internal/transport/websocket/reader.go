@@ -26,6 +26,33 @@ type Reader struct {
 	done   bool
 }
 
+type BufferStats struct {
+	Events uint64
+	Bytes  int64
+}
+
+// DiscardBuffered removes all queued events and returns
+// their number and total payload size.
+//
+// The caller must ensure that Run and Next have stopped
+// before using this method for final cleanup.
+func (r *Reader) DiscardBuffered() BufferStats {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	stats := BufferStats{
+		Events: uint64(len(r.events)),
+		Bytes:  r.bytes,
+	}
+
+	clear(r.events)
+
+	r.events = nil
+	r.bytes = 0
+
+	return stats
+}
+
 // NewReader creates a reader with validated, finite queue limits.
 // The caller owns the connection and must close it to stop Run.
 func NewReader(limits ReadBufferLimits) *Reader {
@@ -42,14 +69,21 @@ func NewReader(limits ReadBufferLimits) *Reader {
 }
 
 // Run consumes one connection until read failure or queue overflow.
-// The connection is closed only when its bounded queue overflows.
-func (r *Reader) Run(conn *ws.Conn) {
+// It returns the terminal error, which is also available through Next
+// after all buffered events have been consumed.
+func (r *Reader) Run(conn *ws.Conn) error {
 	err := r.readMessages(conn)
+
 	r.mu.Lock()
+
 	r.err = err
 	r.done = true
+
 	close(r.ready)
+
 	r.mu.Unlock()
+
+	return err
 }
 
 func (r *Reader) readMessages(conn *ws.Conn) error {

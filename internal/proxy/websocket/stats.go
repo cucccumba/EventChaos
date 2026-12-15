@@ -23,6 +23,9 @@ type ProxyStats struct {
 type DirectionStats struct {
 	Seed  int64
 	Stats engine.Stats
+
+	DiscardedReadEvents uint64
+	DiscardedReadBytes  int64
 }
 
 func (s ProxyStats) TotalInputEvents() uint64 {

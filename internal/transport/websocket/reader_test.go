@@ -11,6 +11,7 @@ import (
 	"time"
 
 	ws "github.com/coder/websocket"
+	"github.com/cucccumba/eventchaos/internal/event"
 )
 
 func TestReaderPreservesMessageTypes(t *testing.T) {
@@ -100,10 +101,10 @@ func TestReaderOverflowDrainsBufferedMessages(t *testing.T) {
 	defer peer.CloseNow()
 
 	reader := NewReader(ReadBufferLimits{MaxEvents: 1, MaxBytes: 10})
-	done := make(chan struct{})
+	done := make(chan error, 1)
 	go func() {
 		defer close(done)
-		reader.Run(client)
+		done <- reader.Run(client)
 	}()
 	defer func() {
 		client.CloseNow()
@@ -117,9 +118,16 @@ func TestReaderOverflowDrainsBufferedMessages(t *testing.T) {
 		t.Fatal(err)
 	}
 	select {
-	case <-done:
+	case err := <-done:
+		if !errors.Is(err, ErrReadQueueFull) {
+			t.Fatalf(
+				"Run error = %v, want queue full",
+				err,
+			)
+		}
+
 	case <-ctx.Done():
-		t.Fatal("reader did not terminate on queue overflow")
+		t.Fatal("reader did not terminate")
 	}
 	ev, err := reader.Next(ctx)
 	if err != nil || string(ev.Payload) != "first" {
@@ -149,5 +157,59 @@ func TestDialErrorRedactsCredentials(t *testing.T) {
 	}
 	if strings.Contains(err.Error(), "very-secret") {
 		t.Fatalf("dial error leaked URL credentials: %s", err)
+	}
+}
+
+func TestReaderDiscardBuffered(t *testing.T) {
+	reader := NewReader(
+		ReadBufferLimits{
+			MaxEvents: 4,
+			MaxBytes:  1024,
+		},
+	)
+
+	for _, payload := range []string{
+		"first",
+		"second",
+		"third",
+	} {
+		if !reader.enqueue(event.Event{
+			Payload: []byte(payload),
+		}) {
+			t.Fatal("enqueue failed")
+		}
+	}
+
+	stats := reader.DiscardBuffered()
+
+	if stats.Events != 3 {
+		t.Errorf(
+			"discarded events = %d, want 3",
+			stats.Events,
+		)
+	}
+
+	if stats.Bytes != 16 {
+		t.Errorf(
+			"discarded bytes = %d, want 16",
+			stats.Bytes,
+		)
+	}
+
+	if len(reader.events) != 0 {
+		t.Fatal("reader queue is not empty")
+	}
+
+	if reader.bytes != 0 {
+		t.Fatal("reader byte counter is not zero")
+	}
+
+	second := reader.DiscardBuffered()
+
+	if second != (BufferStats{}) {
+		t.Fatalf(
+			"unexpected second discard: %+v",
+			second,
+		)
 	}
 }
