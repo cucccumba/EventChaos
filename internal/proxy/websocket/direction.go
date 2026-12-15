@@ -7,6 +7,7 @@ import (
 
 	ws "github.com/coder/websocket"
 
+	"github.com/cucccumba/eventchaos/internal/engine"
 	transport "github.com/cucccumba/eventchaos/internal/transport/websocket"
 )
 
@@ -20,10 +21,8 @@ const (
 type direction struct {
 	name Direction
 
-	reader      *transport.Reader
-	destination *ws.Conn
-
-	writeTimeout time.Duration
+	source engine.Source
+	sink   engine.Sink
 }
 
 func newDirection(
@@ -33,10 +32,16 @@ func newDirection(
 	writeTimeout time.Duration,
 ) *direction {
 	return &direction{
-		name:         name,
-		reader:       reader,
-		destination:  destination,
-		writeTimeout: writeTimeout,
+		name: name,
+
+		source: newDirectionSource(
+			reader,
+		),
+
+		sink: newDirectionSink(
+			destination,
+			writeTimeout,
+		),
 	}
 }
 
@@ -48,67 +53,21 @@ func (d *direction) run(
 			return err
 		}
 
-		ev, err := d.reader.Next(ctx)
+		ev, err := d.source.Next(ctx)
 		if err != nil {
 			return fmt.Errorf(
-				"%s: read message: %w",
+				"%s: %w",
 				d.name,
 				err,
 			)
 		}
 
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-
-		messageType, payload, err := transport.FromEvent(
-			ev,
-			0,
-		)
-		if err != nil {
+		if err := d.sink.Publish(ctx, ev); err != nil {
 			return fmt.Errorf(
-				"%s: convert message: %w",
-				d.name,
-				err,
-			)
-		}
-
-		if err := d.write(
-			ctx,
-			messageType,
-			payload,
-		); err != nil {
-			return fmt.Errorf(
-				"%s: write message: %w",
+				"%s: %w",
 				d.name,
 				err,
 			)
 		}
 	}
-}
-
-func (d *direction) write(
-	ctx context.Context,
-	messageType ws.MessageType,
-	payload []byte,
-) error {
-	writeCtx, cancel := context.WithTimeout(
-		ctx,
-		d.writeTimeout,
-	)
-	defer cancel()
-
-	if err := d.destination.Write(
-		writeCtx,
-		messageType,
-		payload,
-	); err != nil {
-		if writeCtx.Err() != nil {
-			return writeCtx.Err()
-		}
-
-		return err
-	}
-
-	return nil
 }
