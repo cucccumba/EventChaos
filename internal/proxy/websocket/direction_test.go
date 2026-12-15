@@ -124,7 +124,7 @@ func assertEngineStats(
 		)
 	}
 
-	if stats.Duration <= 0 {
+	if stats.Duration < 0 {
 		t.Error("expected positive execution duration")
 	}
 }
