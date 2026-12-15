@@ -49,8 +49,13 @@ have bounded timeouts. Each connection has a bounded read queue.
 1. Accept downstream handshake and reserve the single session slot.
 2. Establish upstream WebSocket, with a bounded dial timeout.
 3. Start independent read and forward loops.
-4. On either terminal read/write error, cancel the shared session,
-   close both sockets, and wait for all workers.
+4. When a peer sends close code 1000, stop forwarding to that peer. Finish
+   processing its in-flight message and read queue through the usual pipeline
+   before propagating the close to the remaining peer. A single drain timeout
+   (five seconds by default) covers all remaining transforms and writes.
+   Expiry ends the session with a `drain_timeout` error.
+   Code 1001 (going away) propagates immediately. Transport and transformer
+   failures, external cancellation, and explicit proxy closure interrupt a drain.
 5. Preserve valid WebSocket close codes where possible and report the
    initiating cause. Normal shutdown must not be reported as a failure.
 
@@ -74,10 +79,9 @@ Shared mutable transformer instances are not allowed.
 
 ## Important constraints for follow-up tasks
 
-- The current `engine.Engine.Run` assumes a finite `Source.Next` stream
-  and flushes its Pipeline at EOF. A proxy must decide how to handle
-  buffered reorder events on disconnect and cancellation; blindly calling
-  Flush on every abnormal close could deliver stale events.
+- The engine flushes its pipeline at EOF. The proxy returns the terminal
+  WebSocket error after the read queue drains. A partial reorder window
+  therefore stays buffered on closure, including code 1000.
 - Reader queue overflow currently **fails the connection** rather than
   blocking producers or dropping individual events. This policy is retained
   for the initial proxy; make it configurable only in a separate change.

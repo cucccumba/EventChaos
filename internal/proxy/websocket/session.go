@@ -3,7 +3,9 @@ package websocket
 import (
 	"context"
 	"errors"
+	"net"
 	"sync"
+	"time"
 
 	ws "github.com/coder/websocket"
 
@@ -21,7 +23,8 @@ type session struct {
 	downstreamToUpstream *direction
 	upstreamToDownstream *direction
 
-	workers sync.WaitGroup
+	workers      sync.WaitGroup
+	drainTimeout time.Duration
 
 	closeOnce sync.Once
 	closeErr  error
@@ -40,6 +43,9 @@ func newSession(
 	downstreamToUpstreamPipeline *engine.Pipeline,
 	upstreamToDownstreamPipeline *engine.Pipeline,
 ) *session {
+	if options.DrainTimeout == 0 {
+		options.DrainTimeout = defaultDrainTimeout
+	}
 	downstreamReader := transport.NewReader(
 		options.Downstream.ReadBuffer,
 	)
@@ -71,7 +77,8 @@ func newSession(
 			upstreamToDownstreamPipeline,
 		),
 
-		done: make(chan struct{}),
+		done:         make(chan struct{}),
+		drainTimeout: options.DrainTimeout,
 	}
 }
 
@@ -79,37 +86,17 @@ func (s *session) startWorkers(
 	ctx context.Context,
 	cancel context.CancelCauseFunc,
 ) {
-	s.workers.Add(4)
+	requests, stopRequests := context.WithCancel(ctx)
+	responses, stopResponses := context.WithCancel(ctx)
 
-	go s.runReader(
-		s.downstreamReader,
-		s.downstream,
-		DownstreamToUpstream,
-		cancel,
+	s.startDirection(
+		requests, s.downstreamToUpstream, s.downstreamReader,
+		s.downstream, stopResponses, cancel,
 	)
-
-	go s.runReader(
-		s.upstreamReader,
-		s.upstream,
-		UpstreamToDownstream,
-		cancel,
+	s.startDirection(
+		responses, s.upstreamToDownstream, s.upstreamReader,
+		s.upstream, stopRequests, cancel,
 	)
-
-	go func() {
-		defer s.workers.Done()
-
-		cancel(
-			s.downstreamToUpstream.run(ctx),
-		)
-	}()
-
-	go func() {
-		defer s.workers.Done()
-
-		cancel(
-			s.upstreamToDownstream.run(ctx),
-		)
-	}()
 }
 
 func (s *session) shutdown(
@@ -254,28 +241,52 @@ func (s *session) collectStats(
 		s.upstreamDiscarded.Bytes
 }
 
-func (s *session) runReader(
+func (s *session) startDirection(
+	ctx context.Context,
+	forward *direction,
 	reader *transport.Reader,
 	conn *ws.Conn,
-	direction Direction,
+	stopReverse context.CancelFunc,
 	cancel context.CancelCauseFunc,
 ) {
-	defer s.workers.Done()
+	s.workers.Go(func() {
+		err := forward.run(ctx)
+		if ctx.Err() != nil && errors.Is(err, ctx.Err()) {
+			return
+		}
+		// A write racing a close handshake can see a closed socket
+		// before its reader reports the peer's close code.
+		var op *OperationError
+		if errors.As(err, &op) && op.Operation == OperationWrite &&
+			errors.Is(op.Err, net.ErrClosed) {
+			return
+		}
+		cancel(err)
+	})
 
-	err := reader.Run(conn)
-
-	if err == nil {
-		err = errors.New(
-			"websocket reader stopped unexpectedly",
-		)
-	}
-
-	cancel(&DirectionError{
-		Direction: direction,
-		Err: &OperationError{
-			Operation: OperationRead,
-			Err:       err,
-		},
+	s.workers.Go(func() {
+		err := reader.Run(conn)
+		cause := &DirectionError{
+			Direction: forward.name,
+			Err:       &OperationError{Operation: OperationRead, Err: err},
+		}
+		if ws.CloseStatus(err) == ws.StatusNormalClosure {
+			stopReverse()
+			// Next returns this close error after the last queued event.
+			// The forwarder then ends the session without invoking Flush.
+			timer := time.NewTimer(s.drainTimeout)
+			defer timer.Stop()
+			select {
+			case <-ctx.Done():
+				// The session ended or the receiving peer also closed.
+			case <-timer.C:
+				cause.Err = &OperationError{
+					Operation: OperationDrain,
+					Err:       context.DeadlineExceeded,
+				}
+			}
+		}
+		cancel(cause)
 	})
 }
 

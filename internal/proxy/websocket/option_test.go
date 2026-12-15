@@ -15,6 +15,12 @@ func TestOptionsValidate(t *testing.T) {
 		modify func(*Options)
 	}{
 		{
+			name: "negative drain timeout",
+			modify: func(o *Options) {
+				o.DrainTimeout = -1
+			},
+		},
+		{
 			name: "invalid upstream URL",
 			modify: func(o *Options) {
 				o.Upstream.URL = "invalid"

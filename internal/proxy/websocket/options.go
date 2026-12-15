@@ -11,9 +11,14 @@ import (
 	transport "github.com/cucccumba/eventchaos/internal/transport/websocket"
 )
 
+const defaultDrainTimeout = 5 * time.Second
+
 type Options struct {
 	Upstream   UpstreamOptions
 	Downstream DownstreamOptions
+	// DrainTimeout bounds forwarding after a peer sends close code 1000.
+	// Zero uses the default timeout.
+	DrainTimeout time.Duration
 
 	Seed int64
 
@@ -43,6 +48,7 @@ type DownstreamOptions struct {
 
 func DefaultOptions() Options {
 	return Options{
+		DrainTimeout: defaultDrainTimeout,
 		Upstream: UpstreamOptions{
 			ConnectTimeout: 10 * time.Second,
 			WriteTimeout:   10 * time.Second,
@@ -69,6 +75,9 @@ func defaultReadBuffer() transport.ReadBufferLimits {
 }
 
 func (o Options) Validate() error {
+	if o.DrainTimeout < 0 {
+		return fmt.Errorf("drain timeout must be non-negative")
+	}
 	if err := o.Upstream.Validate(); err != nil {
 		return fmt.Errorf("upstream: %w", err)
 	}

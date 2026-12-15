@@ -21,6 +21,7 @@ const (
 	TerminationReadFailure        TerminationReason = "read_failure"
 	TerminationWriteFailure       TerminationReason = "write_failure"
 	TerminationWriteTimeout       TerminationReason = "write_timeout"
+	TerminationDrainTimeout       TerminationReason = "drain_timeout"
 	TerminationTransformerFailure TerminationReason = "transformer_failure"
 	TerminationUnexpectedClose    TerminationReason = "unexpected_close"
 	TerminationInternalFailure    TerminationReason = "internal_failure"
@@ -40,6 +41,7 @@ const (
 	OperationWrite     Operation = "write"
 	OperationTransform Operation = "transform"
 	OperationConvert   Operation = "convert"
+	OperationDrain     Operation = "drain"
 )
 
 const (
@@ -132,7 +134,7 @@ func operationEndpoint(
 	switch direction {
 	case DownstreamToUpstream:
 		switch operation {
-		case OperationRead:
+		case OperationRead, OperationDrain:
 			return EndpointDownstream
 
 		case OperationWrite:
@@ -141,7 +143,7 @@ func operationEndpoint(
 
 	case UpstreamToDownstream:
 		switch operation {
-		case OperationRead:
+		case OperationRead, OperationDrain:
 			return EndpointUpstream
 
 		case OperationWrite:
@@ -188,9 +190,12 @@ func classifyTermination(
 		return result
 
 	case errors.Is(err, context.DeadlineExceeded):
-		if result.Operation == OperationWrite {
+		switch result.Operation {
+		case OperationWrite:
 			result.Reason = TerminationWriteTimeout
-		} else {
+		case OperationDrain:
+			result.Reason = TerminationDrainTimeout
+		default:
 			result.Reason = TerminationDeadlineExceeded
 		}
 
