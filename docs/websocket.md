@@ -6,6 +6,12 @@ WebSocket Client Sources and WebSocket Server Sinks.
 Both components can be combined with other event sources,
 sinks, and chaos transformers in declarative scenarios.
 
+EventChaos also supports a bidirectional WebSocket chaos proxy
+with independent transformation pipelines for client requests
+and server responses.
+
+See [WebSocket Chaos Proxy](websocket-proxy.md).
+
 ## Quick Start
 
 ```yaml
@@ -424,6 +430,11 @@ The downstream client must connect before EventChaos establishes the upstream co
 
 This configuration implements a unidirectional event relay, not a transparent bidirectional proxy. Downstream application messages are not forwarded to the upstream server. Upstream authentication and subscription messages must be configured through the WebSocket Source.
 
+For applications that need to send subscriptions, requests,
+or other application messages through EventChaos to an upstream
+server, use [Bidirectional WebSocket Chaos Proxy](websocket-proxy.md)
+instead of a unidirectional relay.
+
 ## Current Limitations
 
 - No transparent session restoration.
@@ -432,7 +443,6 @@ This configuration implements a unidirectional event relay, not a transparent bi
 - No time-based flushing for reorder buffers.
 - No configurable scenario execution limits.
 - Standard output writes raw event payloads followed by a newline. Non-JSON or binary messages are not guaranteed to produce valid JSONL.
-- No bidirectional WebSocket proxy.
 - One downstream WebSocket client per sink lifetime.
 - No downstream reconnection or message replay.
 - No application-level delivery acknowledgements.

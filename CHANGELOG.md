@@ -4,8 +4,43 @@ All notable changes to EventChaos will be documented in this file.
 
 ## [Unreleased]
 
+### Added
+
+- Bidirectional WebSocket chaos proxy.
+- Independent client-to-server and server-to-client
+  transformation pipelines.
+- Deterministic directional seed derivation.
+- Independent reader queues and transformer state.
+- Explicit upstream authentication header forwarding.
+- Static upstream header precedence.
+- Independent upstream and downstream TLS and mutual TLS.
+- Downstream origin validation.
+- WebSocket subprotocol negotiation and compatibility checks.
+- Configurable connection, acceptance, handshake,
+  write, and drain timeouts.
+- Structured session termination information.
+- Declarative YAML proxy scenarios.
+- Dynamic downstream listener port allocation.
+- Proxy startup endpoint diagnostics.
+- Directional execution metrics and JSON reports.
+- Bidirectional proxy scenario examples.
+- End-to-end proxy integration and security tests.
+
+### Changed
+
+- Scenario runner supports streaming and proxy execution modes.
+- Shared TLS configuration factories.
+- Shared WebSocket transport primitives.
+- Extended WebSocket connection lifecycle management.
+- Improved WebSocket handshake security and credential-safe
+  diagnostics.
+
 ### Compatibility
 
+- Existing environment-based execution remains supported.
+- Legacy transformer ordering and seed derivation are preserved.
+- Existing streaming scenarios remain supported.
+- Existing streaming JSON report format is preserved.
 - Existing environment-based execution remains supported.
 - Legacy transformer ordering and seed derivation are preserved.
 

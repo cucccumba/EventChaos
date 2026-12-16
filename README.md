@@ -30,10 +30,22 @@ Test how your application behaves when events are duplicated, lost, reordered, o
 - **Execution reports** — generate machine-readable JSON reports for CI/CD integration.
 - **WebSocket integration** — apply chaos transformations
   to live event streams and deliver events to WebSocket clients.
-- **Secure connections** — TLS and mutual TLS support
-  for WebSocket sources and sinks.
+- **Secure connections** — independent TLS and mutual TLS support
+  for WebSocket sources, sinks, and bidirectional proxies.
+- **Bidirectional WebSocket chaos proxy** — inject controlled
+  disruptions into both directions of live WebSocket connections.
+- **Independent directional pipelines** — configure different
+  transformations for client requests and server responses.
+- **Authentication forwarding** — explicitly forward selected
+  HTTP handshake headers to upstream servers.
+- **WebSocket subprotocol negotiation** — preserve compatible
+  application protocols across proxied connections.
+- **Directional execution reports** — inspect independent
+  transformer metrics, connection lifecycle, and termination reasons.
 
 ## How it works
+
+### Streaming Mode
 
 ```mermaid
 flowchart TD
@@ -59,6 +71,30 @@ Currently supported transports:
 |---|---|
 | JSONL file | Standard output |
 | WebSocket Client | WebSocket Server |
+
+### Bidirectional Proxy Mode
+
+EventChaos can also operate as a bidirectional WebSocket chaos proxy,
+allowing applications to communicate with real upstream servers while
+independent transformation pipelines modify application messages in
+both directions.
+
+```mermaid
+flowchart LR
+    C[WebSocket Client]
+    S[Upstream Server]
+
+    subgraph EventChaos
+        R[Request Pipeline]
+        E[Response Pipeline]
+    end
+
+    C --> R --> S
+    S --> E --> C
+```
+
+Each direction maintains independent transformer instances,
+random seeds, buffers, and execution metrics.
 
 ## Quick Start
 
@@ -119,6 +155,32 @@ EventChaos waits for the connection before processing events.
 See [WebSocket Integration](docs/websocket.md) for live
 streams, secure connections, and relay scenarios.
 
+### Bidirectional WebSocket Chaos Proxy
+
+Test an application against a real WebSocket server without
+modifying its event processing implementation.
+
+```bash
+export UPSTREAM_WS_URL=ws://localhost:9090/events
+
+go run ./cmd/eventchaos run \
+  examples/scenarios/websocket/proxy-chaos.yaml \
+  --report proxy-report.json
+```
+
+Configure your application to connect to:
+
+`ws://127.0.0.1:8080/events`
+
+EventChaos forwards messages in both directions while applying
+independent chaos transformations.
+
+For example, delay outgoing requests while duplicating, dropping,
+and reordering incoming events.
+
+See [WebSocket Chaos Proxy](docs/websocket-proxy.md) for configuration,
+authentication, TLS, execution behavior, and limitations.
+
 ## Documentation
 
 | Document | Description |
@@ -129,6 +191,8 @@ streams, secure connections, and relay scenarios.
 | [Declarative Scenarios](docs/scenarios.md) | YAML scenario definitions and execution |
 | [Execution Reports](docs/reports.md) | Machine-readable reports and CI/CD integration |
 | [WebSocket](docs/websocket.md) | Live WebSocket streams, TLS, reconnection and initialization |
+| [WebSocket Chaos Proxy](docs/websocket-proxy.md) | Bidirectional chaos testing, directional pipelines, security and lifecycle |
+| [Proxy Architecture](docs/websocket-proxy-architecture.md) | Internal WebSocket proxy design and component contracts |
 | [Architecture](docs/architecture.md) | Internal design and component contracts |
 | [Roadmap](docs/roadmap.md) | Planned features and milestones |
 
@@ -140,7 +204,7 @@ The core streaming engine and four chaos transformers are implemented.
 
 Upcoming milestones:
 
-- [ ] WebSocket integration and bidirectional chaos proxy.
+- [x] WebSocket integration and bidirectional chaos proxy.
 - [x] Declarative YAML scenarios.
 - [ ] Kafka integration.
 - [ ] Record and replay.

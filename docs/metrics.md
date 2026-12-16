@@ -56,6 +56,36 @@ For a successfully completed scenario:
 Published = Input + TotalAdded - TotalRemoved
 ```
 
+## Proxy Metrics
+
+Proxy execution metrics are collected independently for
+each direction.
+
+Each direction includes standard engine and transformer
+statistics and additional reader queue metrics.
+
+| Metric | Description |
+|---|---|
+| `Seed` | Deterministic directional seed. |
+| `DiscardedReadEvents` | Queued application messages discarded during cleanup. |
+| `DiscardedReadBytes` | Payload bytes discarded from the reader queue. |
+
+Proxy-level statistics also include total execution duration,
+session duration, session-started state, and structured
+termination information.
+
+Discarded reader queue events are distinct from intentionally
+dropped events reported by transformers.
+
+A normally completed proxy session may still contain buffered
+transformer events. Incomplete reorder windows are not
+automatically flushed during proxy shutdown.
+
+Consequently, streaming metric consistency equations should
+only be applied when all input events have been processed,
+all transformer buffers are empty, and all outputs have
+been successfully published.
+
 ## Important considerations
 
 - Transformer output does not guarantee successful downstream processing or publication.

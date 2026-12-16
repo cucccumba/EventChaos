@@ -16,7 +16,16 @@ Validate a scenario without executing it:
 go run ./cmd/eventchaos validate examples/scenarios/duplicate.yaml
 ```
 
-## Scenario Definition
+## Execution Modes
+
+EventChaos supports two execution models:
+
+- Streaming scenarios use a source, an ordered transformation
+  pipeline, and a sink.
+- Proxy scenarios establish independent bidirectional
+  transformation pipelines between connected applications.
+
+## Streaming Scenarios
 
 ```yaml
 version: 1
@@ -36,15 +45,47 @@ sink:
   type: stdout
 ```
 
+### Proxy Scenarios
+
+```yaml
+version: 1
+name: websocket-proxy
+seed: 42
+
+proxy:
+  type: websocket
+
+  upstream:
+    url: "${UPSTREAM_WS_URL}"
+
+  downstream:
+    listen_address: "127.0.0.1:8080"
+
+  upstream_to_downstream:
+    transforms:
+      - type: duplicate
+        probability: 0.2
+```
+
+The `proxy` configuration is mutually exclusive with `source`,
+`transforms`, and `sink`.
+
+Each proxy direction has its own ordered transformer list.
+
+See [WebSocket Chaos Proxy](websocket-proxy.md) for the complete
+configuration reference.
+
+
 | Field | Required | Description |
 |---|---|---|
 | `version` | Yes | Scenario schema version. Currently `1`. |
 | `name` | Yes | Human-readable scenario name. |
 | `description` | No | Optional scenario description. |
 | `seed` | No | Random seed. Defaults to `42`. |
-| `source` | Yes | Event source configuration. |
+| `source` | Streaming only | Event source configuration. |
 | `transforms` | No | Ordered list of transformers. |
-| `sink` | Yes | Event sink configuration. |
+| `sink` | Streaming only | Event sink configuration. |
+| `proxy` | Proxy only | Event sink configuration. |
 
 An empty or omitted transformer list forwards events without modifications.
 

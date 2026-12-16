@@ -28,13 +28,13 @@ EventChaos aims to become a transport-agnostic chaos testing toolkit for recorde
 
 - [x] WebSocket Client Source.
 - [x] WebSocket Server Sink.
-- [ ] Bidirectional WebSocket Chaos Proxy.
+- [x] Bidirectional WebSocket Chaos Proxy.
 - [x] Custom headers and upstream authentication.
 - [x] Initial subscription messages.
 - [x] Automatic reconnection with exponential backoff
   for standalone sources.
 - [x] TLS and mutual TLS for sources and sinks.
-- [ ] Extended scenario connection lifecycle management.
+- [x] Extended scenario connection lifecycle management.
 - [ ] Scenario execution limits.
 - [ ] Time-based flushing of buffered events.
 
