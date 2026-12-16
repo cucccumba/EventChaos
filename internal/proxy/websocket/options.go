@@ -22,6 +22,8 @@ const (
 	defaultHandshakeWriteTimeout = 5 * time.Second
 )
 
+// TODO: Consider limiting concurrent downstream
+// connections for non-loopback deployments.
 type Options struct {
 	Upstream   UpstreamOptions
 	Downstream DownstreamOptions

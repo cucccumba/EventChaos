@@ -245,3 +245,125 @@ func TestProxyCombinedSecurity(t *testing.T) {
 		t.Fatal("session was not started")
 	}
 }
+
+func TestProxyRejectsOversizedHeaders(t *testing.T) {
+	ctx, cancel := context.WithTimeout(
+		t.Context(),
+		5*time.Second,
+	)
+	defer cancel()
+
+	upstreamURL, accepted := newTestUpstream(t)
+
+	options := validOptions()
+	options.Upstream.URL = upstreamURL
+	options.Downstream.ListenAddress = "127.0.0.1:0"
+	options.Downstream.MaxHeaderBytes = 1024
+
+	proxy, err := New(ctx, options)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer proxy.Close()
+
+	done := runProxyAsync(ctx, proxy)
+
+	conn, response, err := ws.Dial(
+		ctx,
+		proxy.URL(),
+		&ws.DialOptions{
+			HTTPHeader: http.Header{
+				"X-Large": {
+					strings.Repeat("a", 32*1024),
+				},
+			},
+		},
+	)
+
+	if conn != nil {
+		_ = conn.CloseNow()
+	}
+
+	if err == nil {
+		t.Fatal("oversized headers were accepted")
+	}
+
+	if response == nil ||
+		response.StatusCode !=
+			http.StatusRequestHeaderFieldsTooLarge {
+		t.Fatal("expected HTTP 431")
+	}
+
+	// A rejected request must not prevent
+	// a subsequent valid WebSocket connection.
+	client, _, err := ws.Dial(
+		ctx,
+		proxy.URL(),
+		nil,
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer client.CloseNow()
+
+	var peer *ws.Conn
+
+	select {
+	case peer = <-accepted:
+
+	case result := <-done:
+		t.Fatalf("proxy failed: %v", result.err)
+
+	case <-ctx.Done():
+		t.Fatal("upstream was not connected")
+	}
+	defer peer.CloseNow()
+
+	stopChaosProxy(t, cancel, done)
+}
+
+func TestProxySecurityDefaults(t *testing.T) {
+	options := validOptions()
+
+	options.Downstream.ListenAddress =
+		"127.0.0.1:0"
+
+	options.Downstream.MaxHeaderBytes = 0
+	options.Downstream.HandshakeWriteTimeout = 0
+
+	proxy, err := New(t.Context(), options)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer proxy.Close()
+
+	if proxy.server.MaxHeaderBytes !=
+		defaultMaxHeaderBytes {
+		t.Fatal("unexpected header limit")
+	}
+
+	if proxy.server.WriteTimeout !=
+		defaultHandshakeWriteTimeout {
+		t.Fatal("unexpected handshake timeout")
+	}
+
+	if !proxy.server.Protocols.HTTP1() {
+		t.Fatal("HTTP/1.1 is disabled")
+	}
+
+	if proxy.server.Protocols.HTTP2() {
+		t.Fatal("HTTP/2 is enabled")
+	}
+
+	if proxy.client.CheckRedirect == nil {
+		t.Fatal("redirect policy is missing")
+	}
+
+	if err := proxy.client.CheckRedirect(nil, nil); err != http.ErrUseLastResponse {
+		t.Fatal("upstream redirects are enabled")
+	}
+
+	if proxy.URL()[:5] != "ws://" {
+		t.Fatal("unexpected default scheme")
+	}
+}
