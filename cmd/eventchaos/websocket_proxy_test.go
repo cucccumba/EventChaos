@@ -501,6 +501,15 @@ proxy:
 	if termination.Phase != "upstream_connect" {
 		t.Fatal("unexpected termination phase")
 	}
+
+	data, err := os.ReadFile(reportPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if bytes.Contains(data, []byte(secret)) {
+		t.Fatal("JSON report exposed sensitive token")
+	}
 }
 
 func TestCLIWebSocketProxyAcceptTimeout(
@@ -876,6 +885,65 @@ proxy:
 	if _, _, err := client.Read(ctx); ws.CloseStatus(err) != ws.StatusNormalClosure {
 		t.Fatalf("unexpected close: %v", err)
 	}
+
+	select {
+	case err := <-upstreamDone:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-ctx.Done():
+		t.Fatal("upstream did not finish")
+	}
+
+	if err := waitProxyCLI(t, ctx, done); err != nil {
+		t.Fatal(err)
+	}
+
+	if stdout.Len() != 0 {
+		t.Fatal("proxy wrote events to stdout")
+	}
+
+	result := readExecutionReport(t, reportPath)
+
+	if result.Status != report.StatusSuccess {
+		t.Fatalf("unexpected status: %s", result.Status)
+	}
+
+	if result.Mode != "proxy" ||
+		result.Stats != nil ||
+		result.ProxyStats == nil {
+		t.Fatal("unexpected report structure")
+	}
+
+	stats := result.ProxyStats
+
+	if !stats.SessionStarted {
+		t.Fatal("session was not started")
+	}
+
+	requests := stats.DownstreamToUpstream
+	responses := stats.UpstreamToDownstream
+
+	if requests.InputEvents != 1 ||
+		requests.PublishedEvents != 1 {
+		t.Fatalf("unexpected request stats: %+v", requests)
+	}
+
+	if responses.InputEvents != 1 ||
+		responses.PublishedEvents != 2 {
+		t.Fatalf("unexpected response stats: %+v", responses)
+	}
+
+	if len(responses.Transformers) != 1 ||
+		responses.Transformers[0].AddedEvents != 1 {
+		t.Fatal("unexpected duplicate metrics")
+	}
+
+	if stats.Termination.Reason != "normal_close" {
+		t.Fatal("unexpected termination reason")
+	}
+
+	assertProxyListenerReleased(t, endpoint)
 
 }
 
