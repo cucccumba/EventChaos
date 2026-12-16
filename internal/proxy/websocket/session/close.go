@@ -1,4 +1,4 @@
-package websocket
+package session
 
 import (
 	"errors"
@@ -98,11 +98,25 @@ func gracefulCloseConnection(
 
 	// Ensure the connection is closed even if
 	// the graceful handshake failed.
-	forceErr := closeConnection(conn)
+	forceErr := CloseConnection(conn)
 
 	if errors.Is(err, net.ErrClosed) {
 		return forceErr
 	}
 
 	return errors.Join(err, forceErr)
+}
+
+func CloseConnection(conn *ws.Conn) error {
+	if conn == nil {
+		return nil
+	}
+
+	err := conn.CloseNow()
+
+	if errors.Is(err, net.ErrClosed) {
+		return nil
+	}
+
+	return err
 }

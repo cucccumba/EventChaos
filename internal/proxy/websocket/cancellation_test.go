@@ -150,7 +150,7 @@ func TestProxyExternalCloseTermination(
 		t.Fatal("session was not created")
 	}
 
-	termination := s.termination
+	termination := s.Result().Termination
 
 	if termination.Reason != TerminationProxyClosed {
 		t.Fatalf(

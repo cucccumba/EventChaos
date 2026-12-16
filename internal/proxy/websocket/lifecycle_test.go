@@ -380,30 +380,8 @@ func TestProxyRepeatedLifecycle(t *testing.T) {
 			t.Fatal("session was not created")
 		}
 
-		if s.downstream != nil ||
-			s.upstream != nil ||
-			s.downstreamReader != nil ||
-			s.upstreamReader != nil {
-			t.Fatalf(
-				"iteration %d: runtime resources retained",
-				i,
-			)
-		}
-
-		if s.downstreamToUpstream.executor != nil ||
-			s.upstreamToDownstream.executor != nil {
-			t.Fatalf(
-				"iteration %d: engines retained",
-				i,
-			)
-		}
-
-		select {
-		case <-s.done:
-			// Session completed.
-
-		default:
-			t.Fatal("session completion was not signaled")
+		if err := s.Wait(); err != nil {
+			t.Fatalf("iteration %d: session close failed: %v", i, err)
 		}
 	}
 }

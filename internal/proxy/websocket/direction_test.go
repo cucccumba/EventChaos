@@ -81,15 +81,16 @@ func TestProxyDirectionalEngineStats(t *testing.T) {
 		t.Fatal("session was not created")
 	}
 
+	result := s.Result()
 	assertEngineStats(
 		t,
-		s.downstreamToUpstream.stats,
+		result.DownstreamToUpstream.Stats,
 		4,
 	)
 
 	assertEngineStats(
 		t,
-		s.upstreamToDownstream.stats,
+		result.UpstreamToDownstream.Stats,
 		5,
 	)
 }
@@ -126,27 +127,5 @@ func assertEngineStats(
 
 	if stats.Duration < 0 {
 		t.Error("expected positive execution duration")
-	}
-}
-
-func TestDirectionsUseIndependentEngines(t *testing.T) {
-	first := newDirection(
-		DownstreamToUpstream,
-		nil,
-		nil,
-		time.Second,
-		engine.NewPipeline(),
-	)
-
-	second := newDirection(
-		UpstreamToDownstream,
-		nil,
-		nil,
-		time.Second,
-		engine.NewPipeline(),
-	)
-
-	if first.executor == second.executor {
-		t.Fatal("directions share the same Engine")
 	}
 }

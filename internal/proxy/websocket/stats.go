@@ -4,6 +4,7 @@ import (
 	"time"
 
 	"github.com/cucccumba/eventchaos/internal/engine"
+	"github.com/cucccumba/eventchaos/internal/proxy/websocket/session"
 )
 
 type ProxyStats struct {
@@ -36,4 +37,10 @@ func (s ProxyStats) TotalInputEvents() uint64 {
 func (s ProxyStats) TotalPublishedEvents() uint64 {
 	return s.DownstreamToUpstream.Stats.PublishedEvents +
 		s.UpstreamToDownstream.Stats.PublishedEvents
+}
+
+func (s *DirectionStats) setResult(result session.DirectionResult) {
+	s.Stats = result.Stats
+	s.DiscardedReadEvents = result.Discarded.Events
+	s.DiscardedReadBytes = result.Discarded.Bytes
 }

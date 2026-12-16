@@ -10,13 +10,12 @@ import (
 
 	ws "github.com/coder/websocket"
 	"github.com/cucccumba/eventchaos/internal/engine"
+	"github.com/cucccumba/eventchaos/internal/proxy/websocket/session"
 	transport "github.com/cucccumba/eventchaos/internal/transport/websocket"
 )
 
 var (
-	ErrProxyClosed = errors.New(
-		"websocket proxy is closed",
-	)
+	ErrProxyClosed = session.ErrProxyClosed
 
 	ErrProxyAlreadyStarted = errors.New(
 		"websocket proxy has already been started",
@@ -41,7 +40,7 @@ type Proxy struct {
 	downstreamToUpstreamPipeline *engine.Pipeline
 	upstreamToDownstreamPipeline *engine.Pipeline
 
-	session *session
+	session *session.Session
 
 	clientReady chan struct{}
 	serverDone  chan struct{}
@@ -220,14 +219,14 @@ func (p *Proxy) Close() error {
 		var sessionErr error
 
 		if activeSession != nil {
-			sessionErr = activeSession.wait()
+			sessionErr = activeSession.Wait()
 		}
 
 		var downstreamErr error
 		if downstream != nil {
-			downstreamErr = closeConnection(downstream.conn)
+			downstreamErr = session.CloseConnection(downstream.conn)
 		}
-		upstreamErr := closeConnection(upstream)
+		upstreamErr := session.CloseConnection(upstream)
 
 		p.workers.Wait()
 
@@ -243,18 +242,4 @@ func (p *Proxy) Close() error {
 	})
 
 	return p.closeErr
-}
-
-func closeConnection(conn *ws.Conn) error {
-	if conn == nil {
-		return nil
-	}
-
-	err := conn.CloseNow()
-
-	if errors.Is(err, net.ErrClosed) {
-		return nil
-	}
-
-	return err
 }

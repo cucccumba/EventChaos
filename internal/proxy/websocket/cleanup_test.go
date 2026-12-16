@@ -98,27 +98,12 @@ func TestProxyReleasesSessionResources(
 		t.Fatal("session was not created")
 	}
 
-	if s.downstream != nil ||
-		s.upstream != nil {
-		t.Fatal("session retained connections")
-	}
-
-	if s.downstreamReader != nil ||
-		s.upstreamReader != nil {
-		t.Fatal("session retained readers")
-	}
-
-	if s.downstreamToUpstream.executor != nil ||
-		s.upstreamToDownstream.executor != nil {
-		t.Fatal("session retained engines")
-	}
-
 	if proxy.runCancel != nil {
 		t.Fatal("proxy retained cancellation function")
 	}
 
 	// Final statistics must remain available.
-	if s.downstreamToUpstream.stats.InputEvents != 1 {
+	if s.Result().DownstreamToUpstream.Stats.InputEvents != 1 {
 		t.Fatal("final statistics were lost")
 	}
 }

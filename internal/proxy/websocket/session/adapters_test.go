@@ -1,10 +1,11 @@
-package websocket
+package session
 
 import (
 	"context"
 	"errors"
 	"io"
 	"testing"
+	"time"
 
 	"github.com/cucccumba/eventchaos/internal/event"
 	transport "github.com/cucccumba/eventchaos/internal/transport/websocket"
@@ -43,7 +44,7 @@ func TestDirectionSourcePreservesEOF(t *testing.T) {
 
 func TestDirectionSourceCancellation(t *testing.T) {
 	reader := transport.NewReader(
-		defaultReadBuffer(),
+		transport.ReadBufferLimits{MaxEvents: 1, MaxBytes: 1024},
 	)
 
 	source := newDirectionSource(reader)
@@ -69,7 +70,7 @@ func TestDirectionSinkRequiresMessageType(
 ) {
 	sink := newDirectionSink(
 		nil,
-		DefaultOptions().Upstream.WriteTimeout,
+		time.Second,
 	)
 
 	ev := event.Event{
@@ -89,7 +90,7 @@ func TestDirectionSinkRequiresMessageType(
 func TestDirectionSinkCancellation(t *testing.T) {
 	sink := newDirectionSink(
 		nil,
-		DefaultOptions().Upstream.WriteTimeout,
+		time.Second,
 	)
 
 	ctx, cancel := context.WithCancel(

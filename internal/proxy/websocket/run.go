@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"time"
+
+	"github.com/cucccumba/eventchaos/internal/proxy/websocket/session"
 )
 
 func (p *Proxy) Run(
@@ -122,7 +124,7 @@ func (p *Proxy) Run(
 			Direction: DownstreamToUpstream,
 			Err:       &OperationError{Operation: OperationRead, Err: context.Cause(downstream.finished)},
 		}
-		stats.Termination = classifyTermination(readErr)
+		stats.Termination = session.ClassifyTermination(readErr)
 		stats.Termination.Phase = phase
 		if stats.Termination.IsNormal() {
 			return stats, nil
@@ -164,9 +166,11 @@ func (p *Proxy) Run(
 	stats.SessionDuration =
 		time.Since(sessionStarted)
 
-	s.collectStats(&stats)
+	result := s.Result()
+	stats.DownstreamToUpstream.setResult(result.DownstreamToUpstream)
+	stats.UpstreamToDownstream.setResult(result.UpstreamToDownstream)
 
-	stats.Termination = s.termination
+	stats.Termination = result.Termination
 	stats.Termination.Phase = PhaseSession
 
 	return stats, sessionErr

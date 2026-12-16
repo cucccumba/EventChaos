@@ -1,0 +1,270 @@
+package session
+
+import (
+	"context"
+	"errors"
+	"net"
+	"sync"
+	"time"
+
+	ws "github.com/coder/websocket"
+
+	"github.com/cucccumba/eventchaos/internal/engine"
+	transport "github.com/cucccumba/eventchaos/internal/transport/websocket"
+)
+
+type Session struct {
+	downstream *ws.Conn
+	upstream   *ws.Conn
+
+	downstreamReader   *transport.Reader
+	downstreamFinished context.Context
+	upstreamReader     *transport.Reader
+
+	downstreamToUpstream *direction
+	upstreamToDownstream *direction
+
+	workers      sync.WaitGroup
+	drainTimeout time.Duration
+
+	closeOnce sync.Once
+	closeErr  error
+	done      chan struct{}
+
+	termination SessionTermination
+
+	downstreamDiscarded transport.BufferStats
+	upstreamDiscarded   transport.BufferStats
+}
+
+type Peer struct {
+	Conn         *ws.Conn
+	Reader       *transport.Reader
+	WriteTimeout time.Duration
+}
+
+func New(
+	downstream, upstream Peer,
+	downstreamFinished context.Context,
+	drainTimeout time.Duration,
+	downstreamToUpstreamPipeline *engine.Pipeline,
+	upstreamToDownstreamPipeline *engine.Pipeline,
+) *Session {
+	return &Session{
+		downstream: downstream.Conn,
+		upstream:   upstream.Conn,
+
+		downstreamReader:   downstream.Reader,
+		downstreamFinished: downstreamFinished,
+		upstreamReader:     upstream.Reader,
+
+		downstreamToUpstream: newDirection(
+			DownstreamToUpstream,
+			downstream.Reader,
+			upstream.Conn,
+			upstream.WriteTimeout,
+			downstreamToUpstreamPipeline,
+		),
+
+		upstreamToDownstream: newDirection(
+			UpstreamToDownstream,
+			upstream.Reader,
+			downstream.Conn,
+			downstream.WriteTimeout,
+			upstreamToDownstreamPipeline,
+		),
+
+		done:         make(chan struct{}),
+		drainTimeout: drainTimeout,
+	}
+}
+
+func (s *Session) startWorkers(
+	ctx context.Context,
+	cancel context.CancelCauseFunc,
+) {
+	requests, stopRequests := context.WithCancel(ctx)
+	responses, stopResponses := context.WithCancel(ctx)
+
+	s.workers.Go(func() {
+		err := s.upstreamReader.Run(s.upstream)
+		s.finishRead(responses, UpstreamToDownstream, err, stopRequests, cancel)
+	})
+	s.workers.Go(func() {
+		<-s.downstreamFinished.Done()
+		s.finishRead(requests, DownstreamToUpstream, context.Cause(s.downstreamFinished), stopResponses, cancel)
+	})
+	s.startForwarder(requests, s.downstreamToUpstream, cancel)
+	s.startForwarder(responses, s.upstreamToDownstream, cancel)
+}
+
+func (s *Session) shutdown(
+	policy closePolicy,
+) error {
+	s.closeOnce.Do(func() {
+		if policy.mode == closeGraceful {
+			switch policy.endpoint {
+			case EndpointDownstream:
+				s.closeErr = errors.Join(
+					CloseConnection(s.upstream),
+					gracefulCloseConnection(
+						s.downstream,
+						policy.code,
+					),
+				)
+
+				return
+
+			case EndpointUpstream:
+				s.closeErr = errors.Join(
+					CloseConnection(s.downstream),
+					gracefulCloseConnection(
+						s.upstream,
+						policy.code,
+					),
+				)
+
+				return
+			}
+		}
+
+		s.closeErr = errors.Join(
+			CloseConnection(s.downstream),
+			CloseConnection(s.upstream),
+		)
+	})
+
+	return s.closeErr
+}
+
+func (s *Session) Wait() error {
+	<-s.done
+
+	return s.closeErr
+}
+
+func (s *Session) Run(
+	ctx context.Context,
+	cancel context.CancelCauseFunc,
+) error {
+	defer close(s.done)
+
+	s.startWorkers(
+		ctx,
+		cancel,
+	)
+
+	<-ctx.Done()
+
+	cause := context.Cause(ctx)
+
+	s.termination = ClassifyTermination(cause)
+
+	policy := selectClosePolicy(
+		s.termination,
+	)
+
+	_ = s.shutdown(policy)
+
+	s.workers.Wait()
+
+	s.downstreamDiscarded =
+		s.downstreamReader.DiscardBuffered()
+
+	s.upstreamDiscarded =
+		s.upstreamReader.DiscardBuffered()
+
+	s.releaseResources()
+
+	if s.termination.IsNormal() {
+		return nil
+	}
+
+	return cause
+}
+
+func (s *Session) startForwarder(
+	ctx context.Context,
+	forward *direction,
+	cancel context.CancelCauseFunc,
+) {
+	s.workers.Go(func() {
+		err := forward.run(ctx)
+		if ctx.Err() != nil && errors.Is(err, ctx.Err()) {
+			return
+		}
+		// A write racing a close handshake can see a closed socket
+		// before its reader reports the peer's close code.
+		var op *OperationError
+		if errors.As(err, &op) && op.Operation == OperationWrite &&
+			errors.Is(op.Err, net.ErrClosed) {
+			return
+		}
+		cancel(err)
+	})
+}
+
+func (s *Session) finishRead(
+	ctx context.Context, direction Direction, err error,
+	stopReverse context.CancelFunc, cancel context.CancelCauseFunc,
+) {
+	cause := &DirectionError{
+		Direction: direction,
+		Err:       &OperationError{Operation: OperationRead, Err: err},
+	}
+	if ws.CloseStatus(err) == ws.StatusNormalClosure {
+		stopReverse()
+		// Next returns this close error after the last queued event.
+		// The forwarder then ends the session without invoking Flush.
+		timer := time.NewTimer(s.drainTimeout)
+		defer timer.Stop()
+		select {
+		case <-ctx.Done():
+			// The session ended or the receiving peer also closed.
+		case <-timer.C:
+			cause.Err = &OperationError{
+				Operation: OperationDrain,
+				Err:       context.DeadlineExceeded,
+			}
+		}
+	}
+	cancel(cause)
+}
+
+// releaseResources releases runtime references after
+// all session workers have terminated.
+func (s *Session) releaseResources() {
+	s.downstream = nil
+	s.upstream = nil
+
+	s.downstreamReader = nil
+	s.downstreamFinished = nil
+	s.upstreamReader = nil
+}
+
+type DirectionResult struct {
+	Stats     engine.Stats
+	Discarded transport.BufferStats
+}
+
+type Result struct {
+	DownstreamToUpstream DirectionResult
+	UpstreamToDownstream DirectionResult
+	Termination          SessionTermination
+}
+
+// Result waits for the session to finish and returns its final statistics.
+func (s *Session) Result() Result {
+	<-s.done
+	return Result{
+		DownstreamToUpstream: DirectionResult{
+			Stats:     s.downstreamToUpstream.stats,
+			Discarded: s.downstreamDiscarded,
+		},
+		UpstreamToDownstream: DirectionResult{
+			Stats:     s.upstreamToDownstream.stats,
+			Discarded: s.upstreamDiscarded,
+		},
+		Termination: s.termination,
+	}
+}
