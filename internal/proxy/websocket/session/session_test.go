@@ -13,6 +13,32 @@ import (
 	transport "github.com/cucccumba/eventchaos/internal/transport/websocket"
 )
 
+func TestResultCopiesTransformerStats(t *testing.T) {
+	makeDirection := func(count uint64) *direction {
+		return &direction{stats: engine.Stats{
+			Transformers: []engine.TransformerStats{{InputEvents: count}},
+		}}
+	}
+	s := &Session{
+		done:                 make(chan struct{}),
+		downstreamToUpstream: makeDirection(3),
+		upstreamToDownstream: makeDirection(5),
+	}
+	close(s.done)
+
+	first := s.Result()
+	first.DownstreamToUpstream.Stats.Transformers[0].InputEvents = 0
+	first.UpstreamToDownstream.Stats.Transformers[0].InputEvents = 0
+
+	next := s.Result()
+	if got := next.DownstreamToUpstream.Stats.Transformers[0].InputEvents; got != 3 {
+		t.Errorf("downstream to upstream input events = %d, want 3", got)
+	}
+	if got := next.UpstreamToDownstream.Stats.Transformers[0].InputEvents; got != 5 {
+		t.Errorf("upstream to downstream input events = %d, want 5", got)
+	}
+}
+
 func TestSessionReleasesResources(t *testing.T) {
 	ctx, stop := context.WithTimeout(t.Context(), 5*time.Second)
 	defer stop()
@@ -51,9 +77,9 @@ func TestSessionReleasesResources(t *testing.T) {
 		engine.NewPipeline(),
 		engine.NewPipeline(),
 	)
-	runCtx, cancel := context.WithCancelCause(ctx)
-	cancel(context.Canceled)
-	if err := s.Run(runCtx, cancel); err != context.Canceled {
+	runCtx, cancel := context.WithCancel(ctx)
+	cancel()
+	if err := s.Run(runCtx); err != context.Canceled {
 		t.Fatalf("Run returned %v", err)
 	}
 	if s.downstream != nil ||

@@ -158,10 +158,7 @@ func (p *Proxy) Run(
 
 	sessionStarted := time.Now()
 
-	sessionErr := s.Run(
-		runCtx,
-		cancel,
-	)
+	sessionErr := s.Run(runCtx)
 
 	stats.SessionDuration =
 		time.Since(sessionStarted)
@@ -171,7 +168,6 @@ func (p *Proxy) Run(
 	stats.UpstreamToDownstream.setResult(result.UpstreamToDownstream)
 
 	stats.Termination = result.Termination
-	stats.Termination.Phase = PhaseSession
 
 	return stats, sessionErr
 }

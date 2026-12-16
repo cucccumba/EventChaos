@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net"
+	"slices"
 	"sync"
 	"time"
 
@@ -143,11 +144,10 @@ func (s *Session) Wait() error {
 	return s.closeErr
 }
 
-func (s *Session) Run(
-	ctx context.Context,
-	cancel context.CancelCauseFunc,
-) error {
+func (s *Session) Run(parent context.Context) error {
 	defer close(s.done)
+	ctx, cancel := context.WithCancelCause(parent)
+	defer cancel(nil)
 
 	s.startWorkers(
 		ctx,
@@ -159,6 +159,7 @@ func (s *Session) Run(
 	cause := context.Cause(ctx)
 
 	s.termination = ClassifyTermination(cause)
+	s.termination.Phase = PhaseSession
 
 	policy := selectClosePolicy(
 		s.termination,
@@ -183,6 +184,8 @@ func (s *Session) Run(
 	return cause
 }
 
+// TODO: Ensure that suppressing net.ErrClosed from a
+// forwarder always results in a terminal reader notification.
 func (s *Session) startForwarder(
 	ctx context.Context,
 	forward *direction,
@@ -247,24 +250,24 @@ type DirectionResult struct {
 	Discarded transport.BufferStats
 }
 
+func (d *direction) result(discarded transport.BufferStats) DirectionResult {
+	stats := d.stats
+	stats.Transformers = slices.Clone(stats.Transformers)
+	return DirectionResult{Stats: stats, Discarded: discarded}
+}
+
 type Result struct {
 	DownstreamToUpstream DirectionResult
 	UpstreamToDownstream DirectionResult
 	Termination          SessionTermination
 }
 
-// Result waits for the session to finish and returns its final statistics.
+// Result waits for the session to finish and returns a copy of its final statistics.
 func (s *Session) Result() Result {
 	<-s.done
 	return Result{
-		DownstreamToUpstream: DirectionResult{
-			Stats:     s.downstreamToUpstream.stats,
-			Discarded: s.downstreamDiscarded,
-		},
-		UpstreamToDownstream: DirectionResult{
-			Stats:     s.upstreamToDownstream.stats,
-			Discarded: s.upstreamDiscarded,
-		},
-		Termination: s.termination,
+		DownstreamToUpstream: s.downstreamToUpstream.result(s.downstreamDiscarded),
+		UpstreamToDownstream: s.upstreamToDownstream.result(s.upstreamDiscarded),
+		Termination:          s.termination,
 	}
 }
