@@ -166,9 +166,6 @@ reader queue, and transformer state.
 Transport-specific lifecycle management remains outside
 the core engine.
 
-See [WebSocket Proxy Architecture](websocket-proxy-architecture.md)
-for implementation details.
-
 ### Component Responsibilities
 
 | Package | Responsibility |

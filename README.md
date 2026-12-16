@@ -192,7 +192,6 @@ authentication, TLS, execution behavior, and limitations.
 | [Execution Reports](docs/reports.md) | Machine-readable reports and CI/CD integration |
 | [WebSocket](docs/websocket.md) | Live WebSocket streams, TLS, reconnection and initialization |
 | [WebSocket Chaos Proxy](docs/websocket-proxy.md) | Bidirectional chaos testing, directional pipelines, security and lifecycle |
-| [Proxy Architecture](docs/websocket-proxy-architecture.md) | Internal WebSocket proxy design and component contracts |
 | [Architecture](docs/architecture.md) | Internal design and component contracts |
 | [Roadmap](docs/roadmap.md) | Planned features and milestones |
 
