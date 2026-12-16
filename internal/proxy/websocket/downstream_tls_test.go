@@ -399,3 +399,99 @@ func TestProxyCloseDuringDownstreamTLSHandshake(
 		t.Fatal("Run blocked during TLS handshake")
 	}
 }
+
+func TestProxyURLRemainsStableAfterStart(t *testing.T) {
+	for _, secure := range []bool{false, true} {
+		name := "ws"
+
+		if secure {
+			name = "wss"
+		}
+
+		t.Run(name, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(
+				t.Context(),
+				5*time.Second,
+			)
+			defer cancel()
+
+			upstreamURL, accepted :=
+				newTestUpstream(t)
+
+			options := validOptions()
+
+			options.Upstream.URL = upstreamURL
+			options.Downstream.ListenAddress =
+				"127.0.0.1:0"
+
+			var clientTLS *tls.Config
+
+			if secure {
+				certificate, roots :=
+					newTestServerCertificate(t)
+
+				options.Downstream.TLSConfig =
+					&tls.Config{
+						Certificates: []tls.Certificate{
+							certificate,
+						},
+					}
+
+				clientTLS = &tls.Config{
+					RootCAs: roots,
+				}
+			}
+
+			proxy, err := New(ctx, options)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer proxy.Close()
+
+			initialURL := proxy.URL()
+
+			done := runProxyAsync(ctx, proxy)
+
+			httpClient :=
+				transport.NewHTTPClient(clientTLS)
+
+			defer httpClient.CloseIdleConnections()
+
+			client, _, err := ws.Dial(
+				ctx,
+				initialURL,
+				&ws.DialOptions{
+					HTTPClient: httpClient,
+				},
+			)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer client.CloseNow()
+
+			var peer *ws.Conn
+
+			select {
+			case peer = <-accepted:
+
+			case <-ctx.Done():
+				t.Fatal("upstream was not connected")
+			}
+			defer peer.CloseNow()
+
+			if proxy.URL() != initialURL {
+				t.Fatalf(
+					"proxy URL changed after start: %q -> %q",
+					initialURL,
+					proxy.URL(),
+				)
+			}
+
+			stopChaosProxy(t, cancel, done)
+
+			if proxy.URL() != initialURL {
+				t.Fatal("proxy URL changed after shutdown")
+			}
+		})
+	}
+}

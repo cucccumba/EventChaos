@@ -72,6 +72,16 @@ func New(
 		return nil, err
 	}
 
+	if options.Downstream.MaxHeaderBytes == 0 {
+		options.Downstream.MaxHeaderBytes =
+			defaultMaxHeaderBytes
+	}
+
+	if options.Downstream.HandshakeWriteTimeout == 0 {
+		options.Downstream.HandshakeWriteTimeout =
+			defaultHandshakeWriteTimeout
+	}
+
 	options.Upstream.Headers = cloneHeaders(
 		options.Upstream.Headers,
 	)
@@ -178,6 +188,9 @@ func New(
 		serverDone:  make(chan struct{}),
 	}
 
+	protocols := new(http.Protocols)
+	protocols.SetHTTP1(true)
+
 	proxy.server = &http.Server{
 		Handler: http.HandlerFunc(
 			proxy.handleRequest,
@@ -186,7 +199,17 @@ func New(
 		ReadHeaderTimeout: options.Downstream.
 			ReadHeaderTimeout,
 
+		WriteTimeout: options.Downstream.
+			HandshakeWriteTimeout,
+
+		MaxHeaderBytes: options.Downstream.
+			MaxHeaderBytes,
+
 		TLSConfig: serverTLS,
+
+		Protocols: protocols,
+
+		ErrorLog: options.Logger,
 	}
 
 	return proxy, nil

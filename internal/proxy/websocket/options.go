@@ -3,6 +3,7 @@ package websocket
 import (
 	"crypto/tls"
 	"fmt"
+	"log"
 	"net"
 	"net/http"
 	"net/url"
@@ -13,7 +14,13 @@ import (
 	transport "github.com/cucccumba/eventchaos/internal/transport/websocket"
 )
 
-const defaultDrainTimeout = 5 * time.Second
+const (
+	defaultDrainTimeout = 5 * time.Second
+
+	defaultMaxHeaderBytes = 64 * 1024
+
+	defaultHandshakeWriteTimeout = 5 * time.Second
+)
 
 type Options struct {
 	Upstream   UpstreamOptions
@@ -26,6 +33,8 @@ type Options struct {
 
 	DownstreamToUpstream DirectionOptions
 	UpstreamToDownstream DirectionOptions
+
+	Logger *log.Logger
 }
 
 type UpstreamOptions struct {
@@ -66,6 +75,13 @@ type DownstreamOptions struct {
 	// RequireSubprotocol rejects downstream requests
 	// that do not offer a supported subprotocol.
 	RequireSubprotocol bool
+
+	// MaxHeaderBytes limits downstream HTTP request headers.
+	MaxHeaderBytes int
+
+	// HandshakeWriteTimeout bounds writing HTTP handshake
+	// responses before the connection is hijacked.
+	HandshakeWriteTimeout time.Duration
 }
 
 func DefaultOptions() Options {
@@ -78,13 +94,15 @@ func DefaultOptions() Options {
 			ReadBuffer:     defaultReadBuffer(),
 		},
 		Downstream: DownstreamOptions{
-			ListenAddress:     "127.0.0.1:8080",
-			Path:              "/events",
-			AcceptTimeout:     60 * time.Second,
-			ReadHeaderTimeout: 5 * time.Second,
-			WriteTimeout:      10 * time.Second,
-			MaxMessageSize:    16 * 1024,
-			ReadBuffer:        defaultReadBuffer(),
+			ListenAddress:         "127.0.0.1:8080",
+			Path:                  "/events",
+			AcceptTimeout:         60 * time.Second,
+			ReadHeaderTimeout:     5 * time.Second,
+			WriteTimeout:          10 * time.Second,
+			MaxMessageSize:        16 * 1024,
+			ReadBuffer:            defaultReadBuffer(),
+			MaxHeaderBytes:        defaultMaxHeaderBytes,
+			HandshakeWriteTimeout: defaultHandshakeWriteTimeout,
 		},
 	}
 }
@@ -251,6 +269,18 @@ func (o DownstreamOptions) Validate() error {
 	if o.RequireSubprotocol && len(o.Subprotocols) == 0 {
 		return fmt.Errorf(
 			"required subprotocol needs at least one supported protocol",
+		)
+	}
+
+	if o.MaxHeaderBytes < 0 {
+		return fmt.Errorf(
+			"maximum header bytes must be non-negative",
+		)
+	}
+
+	if o.HandshakeWriteTimeout < 0 {
+		return fmt.Errorf(
+			"handshake write timeout must be non-negative",
 		)
 	}
 

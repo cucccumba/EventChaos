@@ -364,3 +364,190 @@ func TestProxyUpstreamMutualTLS(t *testing.T) {
 
 	stopChaosProxy(t, cancel, done)
 }
+
+func TestProxyRejectsInvalidUpstreamClientCertificate(
+	t *testing.T,
+) {
+	_, clientRoots := newTestClientCertificate(t)
+
+	untrustedCertificate, _ :=
+		newTestClientCertificate(t)
+
+	server := httptest.NewUnstartedServer(
+		http.HandlerFunc(
+			func(w http.ResponseWriter, r *http.Request) {
+				t.Error(
+					"HTTP handler reached without trusted client certificate",
+				)
+
+				w.WriteHeader(http.StatusUnauthorized)
+			},
+		),
+	)
+
+	server.TLS = &tls.Config{
+		MinVersion: tls.VersionTLS12,
+		ClientAuth: tls.RequireAndVerifyClientCert,
+		ClientCAs:  clientRoots,
+	}
+
+	server.StartTLS()
+	defer server.Close()
+
+	tests := []struct {
+		name         string
+		certificates []tls.Certificate
+	}{
+		{
+			name: "missing certificate",
+		},
+		{
+			name: "untrusted certificate",
+			certificates: []tls.Certificate{
+				untrustedCertificate,
+			},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(
+				t.Context(),
+				5*time.Second,
+			)
+			defer cancel()
+
+			options := validOptions()
+
+			options.Upstream.URL = "wss" +
+				strings.TrimPrefix(
+					server.URL,
+					"https",
+				)
+
+			options.Upstream.TLSConfig =
+				&tls.Config{
+					RootCAs: testServerRootCAs(server),
+
+					Certificates: tt.certificates,
+				}
+
+			options.Downstream.ListenAddress =
+				"127.0.0.1:0"
+
+			proxy, err := New(ctx, options)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer proxy.Close()
+
+			done := runProxyAsync(ctx, proxy)
+
+			client, _, err := ws.Dial(
+				ctx,
+				proxy.URL(),
+				nil,
+			)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer client.CloseNow()
+
+			select {
+			case result := <-done:
+				if result.err == nil {
+					t.Fatal("expected mTLS failure")
+				}
+
+				if result.stats.SessionStarted {
+					t.Fatal("unexpected active session")
+				}
+
+				if result.stats.Termination.Reason !=
+					TerminationUpstreamConnectFailure {
+					t.Fatalf(
+						"unexpected termination: %+v",
+						result.stats.Termination,
+					)
+				}
+
+			case <-ctx.Done():
+				t.Fatal("proxy did not terminate")
+			}
+		})
+	}
+}
+
+func TestProxyUpstreamInsecureTLS(t *testing.T) {
+	server, accepted := newTestTLSUpstream(t)
+
+	ctx, cancel := context.WithTimeout(
+		t.Context(),
+		5*time.Second,
+	)
+	defer cancel()
+
+	options := validOptions()
+
+	options.Upstream.URL = "wss" +
+		strings.TrimPrefix(server.URL, "https")
+
+	options.Upstream.TLSConfig = &tls.Config{
+		InsecureSkipVerify: true,
+
+		RootCAs: x509.NewCertPool(),
+
+		ServerName: "invalid.example.com",
+	}
+
+	options.Downstream.ListenAddress =
+		"127.0.0.1:0"
+
+	proxy, err := New(ctx, options)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer proxy.Close()
+
+	done := runProxyAsync(ctx, proxy)
+
+	client, _, err := ws.Dial(
+		ctx,
+		proxy.URL(),
+		nil,
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer client.CloseNow()
+
+	var peer *ws.Conn
+
+	select {
+	case peer = <-accepted:
+
+	case result := <-done:
+		t.Fatalf(
+			"insecure TLS connection failed: %v",
+			result.err,
+		)
+
+	case <-ctx.Done():
+		t.Fatal("upstream was not connected")
+	}
+	defer peer.CloseNow()
+
+	payload := []byte("insecure-tls-event")
+
+	writeMessage(
+		t, ctx, peer,
+		ws.MessageText, payload,
+	)
+
+	assertMessage(
+		t, ctx, client,
+		ws.MessageText, payload,
+	)
+
+	stopChaosProxy(t, cancel, done)
+}

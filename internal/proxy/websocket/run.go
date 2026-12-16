@@ -53,6 +53,10 @@ func (p *Proxy) Run(
 			err,
 			p.Close(),
 		)
+
+		p.options.Upstream.Headers = nil
+		p.options.Upstream.URL = ""
+
 		if downstream != nil && !stats.SessionStarted {
 			discarded := downstream.reader.DiscardBuffered()
 			stats.DownstreamToUpstream.DiscardedReadEvents = discarded.Events
