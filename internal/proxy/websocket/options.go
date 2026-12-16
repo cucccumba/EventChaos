@@ -50,6 +50,8 @@ type DownstreamOptions struct {
 	MaxMessageSize    int64
 
 	ReadBuffer transport.ReadBufferLimits
+
+	TLSConfig *tls.Config
 }
 
 func DefaultOptions() Options {
@@ -212,6 +214,10 @@ func (o DownstreamOptions) Validate() error {
 
 	if err := o.ReadBuffer.Validate(); err != nil {
 		return fmt.Errorf("read buffer: %w", err)
+	}
+
+	if err := validateDownstreamTLS(o.TLSConfig); err != nil {
+		return fmt.Errorf("TLS: %w", err)
 	}
 
 	return nil

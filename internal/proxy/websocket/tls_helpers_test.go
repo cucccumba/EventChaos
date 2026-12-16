@@ -8,6 +8,8 @@ import (
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"math/big"
+	"net/http"
+	"net/http/httptest"
 	"testing"
 	"time"
 )
@@ -107,6 +109,25 @@ func newTestClientCertificate(
 
 	roots := x509.NewCertPool()
 	roots.AddCert(caCertificate)
+
+	return certificate, roots
+}
+
+func newTestServerCertificate(
+	t *testing.T,
+) (tls.Certificate, *x509.CertPool) {
+	t.Helper()
+
+	server := httptest.NewTLSServer(
+		http.NotFoundHandler(),
+	)
+
+	defer server.Close()
+
+	certificate := server.TLS.Certificates[0]
+
+	roots := x509.NewCertPool()
+	roots.AddCert(server.Certificate())
 
 	return certificate, roots
 }

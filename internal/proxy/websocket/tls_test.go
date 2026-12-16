@@ -132,3 +132,74 @@ func TestUpstreamRejectsTLSConfigForPlainWebSocket(
 		t.Fatal("expected TLS validation error")
 	}
 }
+
+func TestPrepareDownstreamTLS(t *testing.T) {
+	if prepareDownstreamTLS(nil) != nil {
+		t.Fatal("nil config must not enable TLS")
+	}
+
+	config := prepareDownstreamTLS(
+		&tls.Config{},
+	)
+
+	if config.MinVersion != tls.VersionTLS12 {
+		t.Fatal("unexpected minimum TLS version")
+	}
+
+	if len(config.NextProtos) != 1 ||
+		config.NextProtos[0] != "http/1.1" {
+		t.Fatal("unexpected ALPN protocols")
+	}
+}
+
+func TestPrepareDownstreamTLSClonesConfig(
+	t *testing.T,
+) {
+	original := &tls.Config{
+		ClientAuth: tls.RequireAndVerifyClientCert,
+		ClientCAs:  x509.NewCertPool(),
+		NextProtos: []string{"h2"},
+	}
+
+	result := prepareDownstreamTLS(original)
+
+	if result == original {
+		t.Fatal("TLS config is shared")
+	}
+
+	if result.ClientCAs == original.ClientCAs {
+		t.Fatal("client CA pool is shared")
+	}
+
+	if result.ClientAuth != original.ClientAuth {
+		t.Fatal("client authentication policy was lost")
+	}
+
+	if original.MinVersion != 0 {
+		t.Fatal("original TLS config was modified")
+	}
+
+	if original.NextProtos[0] != "h2" {
+		t.Fatal("original ALPN configuration was modified")
+	}
+}
+
+func TestValidateDownstreamTLS(t *testing.T) {
+	if err := validateDownstreamTLS(nil); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := validateDownstreamTLS(
+		&tls.Config{},
+	); err == nil {
+		t.Fatal("expected missing certificate error")
+	}
+
+	if err := validateDownstreamTLS(
+		&tls.Config{
+			MinVersion: tls.VersionTLS10,
+		},
+	); err == nil {
+		t.Fatal("expected legacy TLS version error")
+	}
+}

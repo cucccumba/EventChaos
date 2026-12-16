@@ -3,9 +3,11 @@ package websocket
 import (
 	"crypto/tls"
 	"fmt"
+
+	tlstransport "github.com/cucccumba/eventchaos/internal/transport/tls"
 )
 
-func validateUpstreamTLS(config *tls.Config) error {
+func validateTLSVersions(config *tls.Config) error {
 	if config == nil {
 		return nil
 	}
@@ -35,6 +37,22 @@ func validateUpstreamTLS(config *tls.Config) error {
 	return nil
 }
 
+func validateUpstreamTLS(config *tls.Config) error {
+	return validateTLSVersions(config)
+}
+
+func validateDownstreamTLS(config *tls.Config) error {
+	if config == nil {
+		return nil
+	}
+
+	if err := validateTLSVersions(config); err != nil {
+		return err
+	}
+
+	return tlstransport.ValidateServerConfig(config)
+}
+
 // prepareUpstreamTLS creates a TLS configuration with
 // secure defaults without modifying the caller's config.
 func prepareUpstreamTLS(config *tls.Config) *tls.Config {
@@ -53,6 +71,29 @@ func prepareUpstreamTLS(config *tls.Config) *tls.Config {
 	if result.RootCAs != nil {
 		result.RootCAs = result.RootCAs.Clone()
 	}
+
+	return result
+}
+
+// prepareDownstreamTLS creates a server TLS configuration
+// without modifying the caller's configuration.
+func prepareDownstreamTLS(config *tls.Config) *tls.Config {
+	if config == nil {
+		return nil
+	}
+
+	result := config.Clone()
+
+	if result.MinVersion == 0 {
+		result.MinVersion = tls.VersionTLS12
+	}
+
+	if result.ClientCAs != nil {
+		result.ClientCAs = result.ClientCAs.Clone()
+	}
+
+	// The WebSocket server uses HTTP/1.1 Upgrade.
+	result.NextProtos = []string{"http/1.1"}
 
 	return result
 }

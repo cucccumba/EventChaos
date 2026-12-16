@@ -24,6 +24,7 @@ var (
 
 type Proxy struct {
 	options Options
+	scheme  string
 
 	listener net.Listener
 	server   *http.Server
@@ -57,7 +58,7 @@ func (p *Proxy) Addr() net.Addr {
 }
 
 func (p *Proxy) URL() string {
-	return "ws://" +
+	return p.scheme + "://" +
 		p.Addr().String() +
 		p.options.Downstream.Path
 }
@@ -139,8 +140,21 @@ func New(
 
 	options.Upstream.TLSConfig = nil
 
+	serverTLS := prepareDownstreamTLS(
+		options.Downstream.TLSConfig,
+	)
+
+	scheme := "ws"
+
+	if serverTLS != nil {
+		scheme = "wss"
+	}
+
+	options.Downstream.TLSConfig = nil
+
 	proxy := &Proxy{
 		options:  options,
+		scheme:   scheme,
 		listener: listener,
 		client:   client,
 
@@ -158,6 +172,8 @@ func New(
 
 		ReadHeaderTimeout: options.Downstream.
 			ReadHeaderTimeout,
+
+		TLSConfig: serverTLS,
 	}
 
 	return proxy, nil

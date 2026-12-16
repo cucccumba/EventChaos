@@ -103,7 +103,13 @@ func (p *Proxy) handleRequest(
 func (p *Proxy) serve() {
 	defer close(p.serverDone)
 
-	err := p.server.Serve(p.listener)
+	var err error
+
+	if p.scheme == "wss" {
+		err = p.server.ServeTLS(p.listener, "", "")
+	} else {
+		err = p.server.Serve(p.listener)
+	}
 
 	if err == nil ||
 		errors.Is(err, http.ErrServerClosed) ||
