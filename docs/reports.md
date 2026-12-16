@@ -101,6 +101,42 @@ It does not include report serialization.
 
 A successful execution status indicates that EventChaos completed the scenario. It does not indicate that the target application passed a resilience test.
 
+## Proxy Execution Reports
+
+Proxy scenarios produce directional execution statistics instead
+of a single streaming statistics object.
+
+Proxy reports contain `"mode": "proxy"` and a `proxy_stats` object
+when runtime statistics are available.
+
+Existing streaming reports retain their original schema.
+
+Each direction contains its own seed, duration, input event count,
+published event count, transformer metrics, and discarded read
+queue statistics.
+
+The termination object describes the phase, reason, direction,
+endpoint, operation, and WebSocket close code when available.
+
+Raw termination errors and close reason text are not serialized.
+
+If initialization fails before the proxy starts, `proxy_stats`
+may be absent even when the execution mode is known.
+
+Example CI assertions:
+
+```bash
+jq -e '.mode == "proxy" and .status == "success"' report.json
+```
+
+```bash
+jq '.proxy_stats.upstream_to_downstream.published_events' report.json
+```
+
+```bash
+jq '.proxy_stats.termination.reason' report.json
+```
+
 ## CI/CD Integration
 
 ```yaml

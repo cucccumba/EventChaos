@@ -22,7 +22,7 @@ type Source struct {
 
 	conn    *ws.Conn
 	pending []event.Event
-	reader  *connectionReader
+	reader  *transport.Reader
 	workers sync.WaitGroup
 
 	lifecycleCtx context.Context
@@ -76,7 +76,7 @@ func (s *Source) connect(ctx context.Context) error {
 		s.options.ConnectTimeout,
 	)
 
-	conn, response, err := ws.Dial(
+	conn, err := transport.Dial(
 		dialCtx,
 		s.options.URL,
 		&ws.DialOptions{
@@ -84,16 +84,9 @@ func (s *Source) connect(ctx context.Context) error {
 			HTTPClient: s.client,
 		},
 	)
-
 	cancelDial()
-
 	if err != nil {
-		failure := &dialError{Err: err}
-		if errors.Is(err, ws.ErrBadStatus) &&
-			response != nil {
-			failure.StatusCode = response.StatusCode
-		}
-		return failure
+		return err
 	}
 
 	conn.SetReadLimit(s.options.MaxMessageSize)
@@ -135,12 +128,12 @@ func (s *Source) connect(ctx context.Context) error {
 
 	s.conn = conn
 	s.pending = pending
-	reader := &connectionReader{limits: s.options.ReadBuffer, ready: make(chan struct{}, 1)}
+	reader := transport.NewReader(s.options.ReadBuffer)
 	s.reader = reader
 	s.workers.Add(1)
 	go func() {
 		defer s.workers.Done()
-		reader.run(conn)
+		reader.Run(conn)
 	}()
 
 	return nil
@@ -222,7 +215,7 @@ func (s *Source) read(
 		return ev, nil
 	}
 
-	return s.reader.next(ctx)
+	return s.reader.Next(ctx)
 }
 
 func (s *Source) disconnect() {

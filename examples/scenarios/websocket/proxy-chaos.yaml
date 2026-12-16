@@ -1,0 +1,35 @@
+version: 1
+name: websocket-proxy-chaos
+description: Apply independent chaos transformations to requests and responses
+seed: 42
+
+proxy:
+  type: websocket
+  drain_timeout: 5s
+
+  upstream:
+    url: "${UPSTREAM_WS_URL}"
+    connect_timeout: 10s
+
+  downstream:
+    listen_address: "${DOWNSTREAM_ADDRESS:-127.0.0.1:8080}"
+    path: /events
+    accept_timeout: 60s
+
+  downstream_to_upstream:
+    transforms:
+      - type: sync_delay
+        probability: 0.2
+        min_delay: 100ms
+        max_delay: 500ms
+
+  upstream_to_downstream:
+    transforms:
+      - type: duplicate
+        probability: 0.2
+
+      - type: drop
+        probability: 0.05
+
+      - type: reorder
+        window: 3

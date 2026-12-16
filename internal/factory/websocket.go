@@ -9,7 +9,6 @@ import (
 	"github.com/cucccumba/eventchaos/internal/engine"
 	"github.com/cucccumba/eventchaos/internal/scenario"
 	"github.com/cucccumba/eventchaos/internal/source/websocket"
-	tlstransport "github.com/cucccumba/eventchaos/internal/transport/tls"
 )
 
 func buildWebSocketSource(
@@ -24,24 +23,12 @@ func buildWebSocketSource(
 
 	var tlsConfig *tls.Config
 
-	if cfg.TLS != nil {
-		var err error
-
-		tlsConfig, err = tlstransport.NewConfig(
-			tlstransport.Options{
-				CAFile:             cfg.TLS.CAFile,
-				CertFile:           cfg.TLS.CertFile,
-				KeyFile:            cfg.TLS.KeyFile,
-				ServerName:         cfg.TLS.ServerName,
-				InsecureSkipVerify: cfg.TLS.InsecureSkipVerify,
-			},
+	tlsConfig, err := buildClientTLS(cfg.TLS)
+	if err != nil {
+		return nil, nil, fmt.Errorf(
+			"build TLS configuration: %w",
+			err,
 		)
-		if err != nil {
-			return nil, nil, fmt.Errorf(
-				"build TLS configuration: %w",
-				err,
-			)
-		}
 	}
 
 	initialization, err := buildWebSocketInitialization(

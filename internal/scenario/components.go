@@ -72,3 +72,20 @@ type SyncDelayConfig struct {
 }
 
 func (SyncDelayConfig) transformerConfig() {}
+
+type ProxyConfig interface {
+	proxyConfig()
+}
+
+type ProxyDirectionConfig struct {
+	Transforms []TransformerConfig
+}
+
+type WebSocketProxyConfig struct {
+	ws.ProxyConfig
+
+	DownstreamToUpstream ProxyDirectionConfig
+	UpstreamToDownstream ProxyDirectionConfig
+}
+
+func (WebSocketProxyConfig) proxyConfig() {}

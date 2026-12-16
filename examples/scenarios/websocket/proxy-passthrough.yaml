@@ -1,0 +1,14 @@
+version: 1
+name: websocket-proxy-passthrough
+description: Forward WebSocket messages in both directions without modifications
+seed: 42
+
+proxy:
+  type: websocket
+
+  upstream:
+    url: "${UPSTREAM_WS_URL}"
+
+  downstream:
+    listen_address: "${DOWNSTREAM_ADDRESS:-127.0.0.1:8080}"
+    path: /events

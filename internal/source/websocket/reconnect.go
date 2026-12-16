@@ -16,23 +16,6 @@ import (
 	transport "github.com/cucccumba/eventchaos/internal/transport/websocket"
 )
 
-type dialError struct {
-	StatusCode int
-	Err        error
-}
-
-func (e *dialError) Error() string {
-	// HTTP client errors may include credentials from the request URL.
-	if e.StatusCode != 0 {
-		return fmt.Sprintf("dial websocket: HTTP %d", e.StatusCode)
-	}
-	return "dial websocket: connection failed"
-}
-
-func (e *dialError) Unwrap() error {
-	return e.Err
-}
-
 func isRetryable(err error) bool {
 	if err == nil {
 		return false
@@ -56,7 +39,7 @@ func isRetryable(err error) bool {
 		return false
 	}
 
-	var handshake *dialError
+	var handshake *transport.DialError
 
 	if errors.As(err, &handshake) && handshake.StatusCode != 0 {
 		return handshake.StatusCode ==

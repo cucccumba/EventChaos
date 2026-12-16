@@ -26,12 +26,14 @@ internal/
 ├── event/         Transport-independent event model
 ├── factory/       Building declarative scenario
 ├── metrics/       Transformer operation metrics
+├── proxy/         Bidirectional proxy implementations
 ├── report/        Execution report
 ├── runner/        Declarative scenario runner
 ├── scenario/      Scenario definition, validation and parsing
 ├── sink/          Event sink implementations
 ├── source/        Event source implementations
 └── transform/     Transformer implementations
+├── transport/     Shared transport primitives
 ```
 
 ## Component contracts
@@ -129,6 +131,40 @@ flowchart TD
     G --> H[Execution Result]
     H --> I[Execution Report]
 ```
+
+### Proxy Execution Model
+
+The scenario runner supports independent streaming and proxy
+execution modes.
+
+```mermaid
+flowchart TD
+    A[Validated Scenario] --> B[Runner]
+
+    B --> C[Streaming Execution]
+    B --> D[Proxy Execution]
+
+    C --> E[Source]
+    E --> F[Engine and Pipeline]
+    F --> G[Sink]
+
+    D --> H[WebSocket Proxy]
+    H --> I[Downstream-to-Upstream Engine]
+    H --> J[Upstream-to-Downstream Engine]
+
+    G --> K[Execution Result]
+    I --> K
+    J --> K
+```
+
+The proxy owns both WebSocket connections and their shared
+session lifecycle.
+
+Each direction uses an independent engine, pipeline,
+reader queue, and transformer state.
+
+Transport-specific lifecycle management remains outside
+the core engine.
 
 ### Component Responsibilities
 

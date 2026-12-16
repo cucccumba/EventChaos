@@ -10,6 +10,7 @@ type Scenario struct {
 	Source      ComponentConfig   `yaml:"source"`
 	Transforms  []ComponentConfig `yaml:"transforms"`
 	Sink        ComponentConfig   `yaml:"sink"`
+	Proxy       *ComponentConfig  `yaml:"proxy,omitempty"`
 }
 
 type ComponentConfig struct {
@@ -25,4 +26,5 @@ type ValidatedScenario struct {
 	Source      SourceConfig
 	Transforms  []TransformerConfig
 	Sink        SinkConfig
+	Proxy       ProxyConfig
 }

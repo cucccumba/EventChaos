@@ -19,6 +19,8 @@ type ExecutionReport struct {
 	Scenario string `json:"scenario,omitempty"`
 	Seed     *int64 `json:"seed,omitempty"`
 
+	Mode string `json:"mode,omitempty"`
+
 	Status Status `json:"status"`
 
 	StartedAt  time.Time `json:"started_at"`
@@ -27,7 +29,8 @@ type ExecutionReport struct {
 
 	Error *ExecutionError `json:"error,omitempty"`
 
-	Stats ExecutionStats `json:"stats"`
+	Stats      *ExecutionStats      `json:"stats,omitempty"`
+	ProxyStats *ProxyExecutionStats `json:"proxy_stats,omitempty"`
 }
 
 type ExecutionError struct {

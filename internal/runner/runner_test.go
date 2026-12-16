@@ -121,6 +121,14 @@ func TestRun(t *testing.T) {
 	if result.Stats.Transformers[0].AddedEvents != 2 {
 		t.Fatal("expected two added events")
 	}
+
+	if result.Mode != ModeStreaming {
+		t.Fatal("unexpected execution mode")
+	}
+
+	if result.ProxyStats != nil {
+		t.Fatal("unexpected proxy statistics")
+	}
 }
 
 func TestRunFile(t *testing.T) {

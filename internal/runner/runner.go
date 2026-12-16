@@ -6,8 +6,6 @@ import (
 	"fmt"
 	"io"
 
-	"github.com/cucccumba/eventchaos/internal/engine"
-	"github.com/cucccumba/eventchaos/internal/factory"
 	"github.com/cucccumba/eventchaos/internal/scenario"
 )
 
@@ -15,6 +13,20 @@ func RunFile(
 	ctx context.Context,
 	path string,
 	output io.Writer,
+) (Result, error) {
+	return RunFileWithOptions(
+		ctx,
+		path,
+		output,
+		Options{},
+	)
+}
+
+func RunFileWithOptions(
+	ctx context.Context,
+	path string,
+	output io.Writer,
+	options Options,
 ) (Result, error) {
 	if err := ctx.Err(); err != nil {
 		return Result{}, err
@@ -25,13 +37,32 @@ func RunFile(
 		return Result{}, err
 	}
 
-	return Run(ctx, definition, output)
+	return RunWithOptions(
+		ctx,
+		definition,
+		output,
+		options,
+	)
 }
 
 func Run(
 	ctx context.Context,
 	definition *scenario.Scenario,
 	output io.Writer,
+) (Result, error) {
+	return RunWithOptions(
+		ctx,
+		definition,
+		output,
+		Options{},
+	)
+}
+
+func RunWithOptions(
+	ctx context.Context,
+	definition *scenario.Scenario,
+	output io.Writer,
+	options Options,
 ) (Result, error) {
 	if err := ctx.Err(); err != nil {
 		return Result{}, err
@@ -44,108 +75,63 @@ func Run(
 		)
 	}
 
-	return Execute(ctx, cfg, output)
+	return ExecuteWithOptions(
+		ctx,
+		cfg,
+		output,
+		options,
+	)
 }
 
 func Execute(
 	ctx context.Context,
 	cfg *scenario.ValidatedScenario,
 	output io.Writer,
-) (result Result, err error) {
+) (Result, error) {
+	return ExecuteWithOptions(
+		ctx,
+		cfg,
+		output,
+		Options{},
+	)
+}
+
+func ExecuteWithOptions(
+	ctx context.Context,
+	cfg *scenario.ValidatedScenario,
+	output io.Writer,
+	options Options,
+) (Result, error) {
 	if cfg == nil {
-		return result, errors.New(
+		return Result{}, errors.New(
 			"validated scenario is nil",
 		)
 	}
 
-	result.ScenarioName = cfg.Name
-	result.Seed = cfg.Seed
+	result := Result{
+		ScenarioName: cfg.Name,
+		Seed:         cfg.Seed,
+		Mode:         ModeStreaming,
+	}
+
+	if cfg.Proxy != nil {
+		result.Mode = ModeProxy
+	}
 
 	if err := ctx.Err(); err != nil {
 		return result, err
 	}
 
-	transformers, err := factory.BuildTransformers(
-		cfg.Transforms,
-		cfg.Seed,
-	)
-	if err != nil {
-		return result, err
+	if result.Mode == ModeProxy {
+		return executeProxy(ctx, cfg, result, options)
 	}
 
-	sink, closeSink, err := factory.BuildSink(
+	return executeStreaming(
 		ctx,
-		cfg.Sink,
+		cfg,
 		output,
+		result,
 	)
-	if err != nil {
-		return result, fmt.Errorf(
-			"build sink: %w",
-			err,
-		)
-	}
-
-	defer func() {
-		err = joinCleanupError(
-			err,
-			"sink",
-			closeSink(),
-		)
-	}()
-
-	if err := waitForSink(ctx, sink); err != nil {
-		return result, fmt.Errorf(
-			"wait for sink readiness: %w",
-			err,
-		)
-	}
-
-	if reporter, ok := sink.(clientErrorReporter); ok {
-		var cancel context.CancelCauseFunc
-		ctx, cancel = context.WithCancelCause(ctx)
-		defer cancel(nil)
-
-		go func() {
-			select {
-			case err := <-reporter.ClientErrors():
-				cancel(err)
-			case <-ctx.Done():
-			}
-		}()
-	}
-
-	source, closeSource, err := factory.BuildSource(
-		ctx,
-		cfg.Source,
-	)
-	if err != nil {
-		return result, fmt.Errorf(
-			"build source: %w",
-			executionError(ctx, err),
-		)
-	}
-
-	defer func() {
-		err = joinCleanupError(
-			err,
-			"source",
-			closeSource(),
-		)
-	}()
-
-	pipeline := engine.NewPipeline(
-		transformers...,
-	)
-
-	executor := engine.New(
-		source,
-		pipeline,
-		sink,
-	)
-
-	result.Stats, err = executor.Run(ctx)
-
-	return result, executionError(ctx, err)
 }
 
 func executionError(ctx context.Context, err error) error {

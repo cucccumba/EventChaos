@@ -12,7 +12,6 @@ import (
 
 	wsconfig "github.com/cucccumba/eventchaos/internal/scenario/websocket"
 	wssink "github.com/cucccumba/eventchaos/internal/sink/websocket"
-	tlstransport "github.com/cucccumba/eventchaos/internal/transport/tls"
 )
 
 func buildWebSocketSink(
@@ -24,14 +23,7 @@ func buildWebSocketSink(
 	if cfg.TLS != nil {
 		var err error
 
-		tlsConfig, err = tlstransport.NewServerConfig(
-			tlstransport.ServerOptions{
-				CertFile:          cfg.TLS.CertFile,
-				KeyFile:           cfg.TLS.KeyFile,
-				ClientCAFile:      cfg.TLS.ClientCAFile,
-				RequireClientCert: cfg.TLS.RequireClientCert,
-			},
-		)
+		tlsConfig, err = buildServerTLS(cfg.TLS)
 		if err != nil {
 			return nil, nil, fmt.Errorf(
 				"build server TLS configuration: %w",
