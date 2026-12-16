@@ -23,6 +23,7 @@ func (p *Proxy) connectUpstream(
 		p.options.Upstream.URL,
 		&ws.DialOptions{
 			HTTPClient: p.client,
+			HTTPHeader: p.options.Upstream.Headers.Clone(),
 		},
 	)
 	if err != nil {

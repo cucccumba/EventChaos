@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -362,5 +363,209 @@ func TestProxyCloseDuringUpstreamDial(t *testing.T) {
 
 	case <-ctx.Done():
 		t.Fatal("upstream dial was not cancelled")
+	}
+}
+
+func TestProxyUpstreamAuthentication(t *testing.T) {
+	const token = "Bearer test-token"
+	const apiKey = "test-api-key"
+
+	accepted := make(chan *ws.Conn, 1)
+
+	server := httptest.NewServer(
+		http.HandlerFunc(
+			func(w http.ResponseWriter, r *http.Request) {
+				if r.Header.Get("Authorization") != token ||
+					r.Header.Get("X-API-Key") != apiKey {
+					http.Error(
+						w,
+						"unauthorized",
+						http.StatusUnauthorized,
+					)
+					return
+				}
+
+				conn, err := ws.Accept(w, r, nil)
+				if err != nil {
+					return
+				}
+
+				accepted <- conn
+			},
+		),
+	)
+	defer server.Close()
+
+	ctx, cancel := context.WithTimeout(
+		t.Context(),
+		5*time.Second,
+	)
+	defer cancel()
+
+	options := validOptions()
+
+	options.Upstream.URL = "ws" +
+		strings.TrimPrefix(server.URL, "http")
+
+	options.Downstream.ListenAddress =
+		"127.0.0.1:0"
+
+	options.Upstream.Headers = http.Header{
+		"Authorization": {token},
+		"X-API-Key":     {apiKey},
+	}
+
+	proxy, err := New(ctx, options)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer proxy.Close()
+
+	// Original options must not affect Proxy.
+	options.Upstream.Headers.Set(
+		"Authorization",
+		"modified-token",
+	)
+
+	done := runProxyAsync(ctx, proxy)
+
+	client, _, err := ws.Dial(
+		ctx,
+		proxy.URL(),
+		nil,
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer client.CloseNow()
+
+	var peer *ws.Conn
+
+	select {
+	case peer = <-accepted:
+
+	case result := <-done:
+		t.Fatalf(
+			"upstream connection failed: %v",
+			result.err,
+		)
+
+	case <-ctx.Done():
+		t.Fatal("upstream was not connected")
+	}
+	defer peer.CloseNow()
+
+	payload := []byte("authenticated-event")
+
+	writeMessage(
+		t, ctx, peer,
+		ws.MessageText, payload,
+	)
+
+	assertMessage(
+		t, ctx, client,
+		ws.MessageText, payload,
+	)
+
+	stopChaosProxy(t, cancel, done)
+}
+
+func TestProxyRejectsUpstreamRedirect(t *testing.T) {
+	var redirectedRequests atomic.Int64
+
+	target := httptest.NewServer(
+		http.HandlerFunc(
+			func(w http.ResponseWriter, r *http.Request) {
+				redirectedRequests.Add(1)
+
+				w.WriteHeader(
+					http.StatusUnauthorized,
+				)
+			},
+		),
+	)
+	defer target.Close()
+
+	server := httptest.NewServer(
+		http.HandlerFunc(
+			func(w http.ResponseWriter, r *http.Request) {
+				http.Redirect(
+					w,
+					r,
+					target.URL,
+					http.StatusFound,
+				)
+			},
+		),
+	)
+	defer server.Close()
+
+	options := validOptions()
+
+	options.Upstream.URL = "ws" +
+		strings.TrimPrefix(server.URL, "http")
+
+	options.Upstream.Headers = http.Header{
+		"X-API-Key": {"secret-api-key"},
+	}
+
+	options.Downstream.ListenAddress =
+		"127.0.0.1:0"
+
+	ctx, cancel := context.WithTimeout(
+		t.Context(),
+		5*time.Second,
+	)
+	defer cancel()
+
+	proxy, err := New(ctx, options)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer proxy.Close()
+
+	done := runProxyAsync(ctx, proxy)
+
+	client, _, err := ws.Dial(
+		ctx,
+		proxy.URL(),
+		nil,
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer client.CloseNow()
+
+	select {
+	case result := <-done:
+		var dialErr *transport.DialError
+
+		if !errors.As(result.err, &dialErr) {
+			t.Fatalf(
+				"expected DialError, got %v",
+				result.err,
+			)
+		}
+
+		if dialErr.StatusCode != http.StatusFound {
+			t.Fatalf(
+				"unexpected status: %d",
+				dialErr.StatusCode,
+			)
+		}
+
+		if redirectedRequests.Load() != 0 {
+			t.Fatal("upstream redirect was followed")
+		}
+
+		if strings.Contains(
+			result.err.Error(),
+			"secret-api-key",
+		) {
+			t.Fatal("credentials leaked")
+		}
+
+	case <-ctx.Done():
+		t.Fatal("proxy did not terminate")
 	}
 }

@@ -3,6 +3,7 @@ package websocket
 import (
 	"fmt"
 	"net"
+	"net/http"
 	"net/url"
 	"strconv"
 	"strings"
@@ -27,11 +28,14 @@ type Options struct {
 }
 
 type UpstreamOptions struct {
-	URL            string
+	URL     string
+	Headers http.Header
+
 	ConnectTimeout time.Duration
 	WriteTimeout   time.Duration
 	MaxMessageSize int64
-	ReadBuffer     transport.ReadBufferLimits
+
+	ReadBuffer transport.ReadBufferLimits
 }
 
 type DownstreamOptions struct {
@@ -134,6 +138,13 @@ func (o UpstreamOptions) Validate() error {
 
 	if err := o.ReadBuffer.Validate(); err != nil {
 		return fmt.Errorf("read buffer: %w", err)
+	}
+
+	if err := validateHeaders(o.Headers); err != nil {
+		return fmt.Errorf(
+			"headers: %w",
+			err,
+		)
 	}
 
 	return nil

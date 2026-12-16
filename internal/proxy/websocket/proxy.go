@@ -71,6 +71,10 @@ func New(
 		return nil, err
 	}
 
+	options.Upstream.Headers = cloneHeaders(
+		options.Upstream.Headers,
+	)
+
 	downstreamToUpstreamSeed := deriveDirectionalSeed(
 		options.Seed,
 		DownstreamToUpstream,
@@ -123,10 +127,19 @@ func New(
 		return nil, err
 	}
 
+	client := transport.NewHTTPClient(nil)
+
+	client.CheckRedirect = func(
+		req *http.Request,
+		via []*http.Request,
+	) error {
+		return http.ErrUseLastResponse
+	}
+
 	proxy := &Proxy{
 		options:  options,
 		listener: listener,
-		client:   transport.NewHTTPClient(nil),
+		client:   client,
 
 		downstreamToUpstreamPipeline: downstreamToUpstreamPipeline,
 		upstreamToDownstreamPipeline: upstreamToDownstreamPipeline,
