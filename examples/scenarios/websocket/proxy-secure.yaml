@@ -1,0 +1,37 @@
+version: 1
+name: websocket-proxy-secure
+description: Bidirectional chaos proxy with independent mutual TLS connections
+seed: 42
+
+proxy:
+  type: websocket
+
+  upstream:
+    url: "${UPSTREAM_WS_URL}"
+
+    tls:
+      ca_file: "${UPSTREAM_CA_FILE}"
+      cert_file: "${UPSTREAM_CERT_FILE}"
+      key_file: "${UPSTREAM_KEY_FILE}"
+      insecure_skip_verify: false
+
+    forward_headers:
+      - Authorization
+
+  downstream:
+    listen_address: "127.0.0.1:8443"
+    path: /events
+
+    tls:
+      cert_file: "${DOWNSTREAM_CERT_FILE}"
+      key_file: "${DOWNSTREAM_KEY_FILE}"
+      client_ca_file: "${DOWNSTREAM_CA_FILE}"
+      require_client_cert: true
+
+  upstream_to_downstream:
+    transforms:
+      - type: duplicate
+        probability: 0.2
+
+      - type: drop
+        probability: 0.05

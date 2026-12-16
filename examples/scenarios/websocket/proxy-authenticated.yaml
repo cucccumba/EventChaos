@@ -1,0 +1,26 @@
+version: 1
+name: websocket-proxy-authenticated
+description: Forward explicitly allowed authentication headers
+seed: 42
+
+proxy:
+  type: websocket
+
+  upstream:
+    url: "${UPSTREAM_WS_URL}"
+
+    forward_headers:
+      - Authorization
+      - X-Request-ID
+
+    headers:
+      X-Application: EventChaos
+
+  downstream:
+    listen_address: "127.0.0.1:8080"
+    path: /events
+
+  upstream_to_downstream:
+    transforms:
+      - type: duplicate
+        probability: 0.2
