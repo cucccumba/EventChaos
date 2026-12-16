@@ -31,12 +31,26 @@ func Build(
 			Milliseconds(),
 
 		Error: executionError,
-		Stats: mapStats(result.Stats),
 	}
 
 	if result.ScenarioName != "" {
 		seed := result.Seed
 		report.Seed = &seed
+	}
+
+	if result.Mode == runner.ModeProxy {
+		report.Mode = string(runner.ModeProxy)
+
+		if result.ProxyStats != nil {
+			stats := mapProxyStats(
+				*result.ProxyStats,
+			)
+
+			report.ProxyStats = &stats
+		}
+	} else {
+		stats := mapStats(result.Stats)
+		report.Stats = &stats
 	}
 
 	return report

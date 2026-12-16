@@ -4,10 +4,28 @@ import (
 	"fmt"
 	"io"
 
+	"github.com/cucccumba/eventchaos/internal/engine"
 	"github.com/cucccumba/eventchaos/internal/runner"
 )
 
 func printReport(
+	writer io.Writer,
+	result runner.Result,
+) error {
+	if result.Mode == runner.ModeProxy {
+		return printProxyReport(
+			writer,
+			result,
+		)
+	}
+
+	return printStreamingReport(
+		writer,
+		result,
+	)
+}
+
+func printStreamingReport(
 	writer io.Writer,
 	result runner.Result,
 ) error {
@@ -30,7 +48,17 @@ func printReport(
 		return err
 	}
 
-	for index, transformer := range stats.Transformers {
+	return printTransformerStats(
+		writer,
+		stats.Transformers,
+	)
+}
+
+func printTransformerStats(
+	writer io.Writer,
+	transformers []engine.TransformerStats,
+) error {
+	for index, transformer := range transformers {
 		_, err := fmt.Fprintf(
 			writer,
 			"[%d] %s: input=%d, output=%d, "+

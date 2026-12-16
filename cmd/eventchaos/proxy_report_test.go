@@ -1,0 +1,144 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"io"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/cucccumba/eventchaos/internal/engine"
+	"github.com/cucccumba/eventchaos/internal/metrics"
+	wsproxy "github.com/cucccumba/eventchaos/internal/proxy/websocket"
+	"github.com/cucccumba/eventchaos/internal/runner"
+)
+
+func TestPrintProxyReport(t *testing.T) {
+	result := runner.Result{
+		Mode: runner.ModeProxy, ScenarioName: "proxy-test", Seed: 42,
+		ProxyStats: &wsproxy.ProxyStats{
+			Duration: 5 * time.Second, SessionStarted: true, SessionDuration: 3 * time.Second,
+			DownstreamToUpstream: wsproxy.DirectionStats{
+				Seed:                11,
+				Stats:               engine.Stats{InputEvents: 4, PublishedEvents: 4, Duration: time.Second},
+				DiscardedReadEvents: 1, DiscardedReadBytes: 16,
+			},
+			UpstreamToDownstream: wsproxy.DirectionStats{
+				Seed: 22,
+				Stats: engine.Stats{
+					InputEvents: 3, PublishedEvents: 6, Duration: 2 * time.Second,
+					Transformers: []engine.TransformerStats{{
+						Name: "duplicate", InputEvents: 3, OutputEvents: 6,
+						TransformerMetrics: metrics.TransformerMetrics{AddedEvents: 3},
+					}},
+				},
+				DiscardedReadEvents: 2, DiscardedReadBytes: 64,
+			},
+			Termination: wsproxy.SessionTermination{
+				Phase: wsproxy.PhaseSession, Reason: wsproxy.TerminationNormalClose,
+				Direction: wsproxy.DownstreamToUpstream, Endpoint: wsproxy.EndpointDownstream,
+				Operation: wsproxy.OperationRead, CloseCode: 1000,
+			},
+		},
+	}
+
+	var output bytes.Buffer
+	if err := printReport(&output, result); err != nil {
+		t.Fatal(err)
+	}
+	const want = `Scenario: proxy-test
+Mode: proxy
+Seed: 42
+Input: 7
+Published: 10
+Duration: 5s
+Session started: true
+Session duration: 3s
+
+Downstream -> Upstream:
+Seed: 11
+Input: 4
+Published: 4
+Duration: 1s
+Discarded read events: 1
+Discarded read bytes: 16
+
+Upstream -> Downstream:
+Seed: 22
+Input: 3
+Published: 6
+Duration: 2s
+Discarded read events: 2
+Discarded read bytes: 64
+[0] duplicate: input=3, output=6, added=3, removed=0, buffered=0, reordered=0, delayed=0, apply_errors=0, flush_errors=0
+
+Termination:
+Phase: session
+Reason: normal_close
+Direction: downstream_to_upstream
+Endpoint: downstream
+Operation: read
+Close code: 1000
+`
+	if got := output.String(); got != want {
+		t.Fatalf("unexpected report:\ngot:\n%swant:\n%s", got, want)
+	}
+}
+
+func TestPrintProxyReportWithoutStats(t *testing.T) {
+	var output bytes.Buffer
+	result := runner.Result{Mode: runner.ModeProxy, ScenarioName: "startup-failure", Seed: 42}
+	if err := printReport(&output, result); err != nil {
+		t.Fatal(err)
+	}
+	const want = "Scenario: startup-failure\nMode: proxy\nSeed: 42\nProxy statistics unavailable\n"
+	if got := output.String(); got != want {
+		t.Fatalf("got %q, want %q", got, want)
+	}
+}
+
+func TestPrintProxyReportWriterError(t *testing.T) {
+	reader, writer := io.Pipe()
+	reader.Close()
+	defer writer.Close()
+
+	err := printProxyReport(writer, runner.Result{})
+	if !errors.Is(err, io.ErrClosedPipe) {
+		t.Fatalf("got %v, want %v", err, io.ErrClosedPipe)
+	}
+}
+
+func TestCLIValidateProxy(t *testing.T) {
+	path := writeScenarioFile(t, `
+version: 1
+name: proxy-test
+seed: 42
+proxy:
+  type: websocket
+  upstream:
+    url: ws://localhost:9090/events
+  downstream_to_upstream:
+    transforms:
+      - type: duplicate
+        probability: 0.5
+  upstream_to_downstream:
+    transforms:
+      - type: duplicate
+        probability: 0.5
+      - type: drop
+        probability: 0.2
+`)
+	var output, diagnostics bytes.Buffer
+	if err := runCLI(context.Background(), []string{"validate", path}, &output, &diagnostics); err != nil {
+		t.Fatal(err)
+	}
+	const counts = "Downstream to upstream transformers: 1\nUpstream to downstream transformers: 2\n"
+	if !strings.Contains(output.String(), counts) {
+		t.Fatalf("unexpected transformer counts:\n%s", &output)
+	}
+	if diagnostics.Len() != 0 {
+		t.Fatalf("unexpected diagnostics: %s", &diagnostics)
+	}
+}

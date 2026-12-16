@@ -233,6 +233,26 @@ func validateScenario(
 		)
 	}
 
+	if proxy, ok := cfg.Proxy.(scenario.WebSocketProxyConfig); ok {
+		_, err := fmt.Fprintf(
+			output,
+			"Scenario %q is valid.\n"+
+				"Version: %d\n"+
+				"Seed: %d\n"+
+				"Mode: proxy\n"+
+				"Proxy type: websocket\n"+
+				"Downstream to upstream transformers: %d\n"+
+				"Upstream to downstream transformers: %d\n",
+			cfg.Name,
+			cfg.Version,
+			cfg.Seed,
+			len(proxy.DownstreamToUpstream.Transforms),
+			len(proxy.UpstreamToDownstream.Transforms),
+		)
+
+		return err
+	}
+
 	_, err = fmt.Fprintf(
 		output,
 		"Scenario %q is valid.\n"+
