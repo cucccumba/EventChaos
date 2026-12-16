@@ -4,6 +4,8 @@ All notable changes to EventChaos will be documented in this file.
 
 ## [Unreleased]
 
+## [0.1.0-alpha.3] - 2026-12-16
+
 ### Added
 
 - Bidirectional WebSocket chaos proxy.
