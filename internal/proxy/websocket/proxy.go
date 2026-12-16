@@ -126,7 +126,9 @@ func New(
 		return nil, err
 	}
 
-	client := transport.NewHTTPClient(nil)
+	client := transport.NewHTTPClient(
+		prepareUpstreamTLS(options.Upstream.TLSConfig),
+	)
 
 	client.CheckRedirect = func(
 		req *http.Request,
@@ -134,6 +136,8 @@ func New(
 	) error {
 		return http.ErrUseLastResponse
 	}
+
+	options.Upstream.TLSConfig = nil
 
 	proxy := &Proxy{
 		options:  options,

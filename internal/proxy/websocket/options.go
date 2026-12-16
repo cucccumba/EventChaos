@@ -1,6 +1,7 @@
 package websocket
 
 import (
+	"crypto/tls"
 	"fmt"
 	"net"
 	"net/http"
@@ -28,8 +29,9 @@ type Options struct {
 }
 
 type UpstreamOptions struct {
-	URL     string
-	Headers http.Header
+	URL       string
+	Headers   http.Header
+	TLSConfig *tls.Config
 
 	ConnectTimeout time.Duration
 	WriteTimeout   time.Duration
@@ -116,6 +118,16 @@ func (o UpstreamOptions) Validate() error {
 		return fmt.Errorf(
 			"websocket URL must not contain a fragment",
 		)
+	}
+
+	if parsed.Scheme == "ws" && o.TLSConfig != nil {
+		return fmt.Errorf(
+			"TLS configuration requires wss scheme",
+		)
+	}
+
+	if err := validateUpstreamTLS(o.TLSConfig); err != nil {
+		return fmt.Errorf("TLS: %w", err)
 	}
 
 	if o.ConnectTimeout <= 0 {
