@@ -33,6 +33,11 @@ type UpstreamOptions struct {
 	Headers   http.Header
 	TLSConfig *tls.Config
 
+	// ForwardHeaders is an explicit allowlist of
+	// downstream request headers sent upstream.
+	// Static Headers take precedence.
+	ForwardHeaders []string
+
 	ConnectTimeout time.Duration
 	WriteTimeout   time.Duration
 	MaxMessageSize int64
@@ -161,6 +166,10 @@ func (o UpstreamOptions) Validate() error {
 		)
 	}
 
+	if err := validateForwardHeaders(o.ForwardHeaders); err != nil {
+		return fmt.Errorf("forward headers: %w", err)
+	}
+
 	return nil
 }
 
@@ -218,6 +227,42 @@ func (o DownstreamOptions) Validate() error {
 
 	if err := validateDownstreamTLS(o.TLSConfig); err != nil {
 		return fmt.Errorf("TLS: %w", err)
+	}
+
+	return nil
+}
+
+func validateForwardHeaders(names []string) error {
+	seen := make(map[string]struct{}, len(names))
+
+	for _, name := range names {
+		if name == "*" {
+			return fmt.Errorf("wildcard is not allowed in forwarded HTTP headers")
+		}
+
+		if !isValidHeaderName(name) {
+			return fmt.Errorf(
+				"invalid forwarded HTTP header name",
+			)
+		}
+
+		if isReservedHeader(name) {
+			return fmt.Errorf(
+				"reserved forwarded HTTP header: %s",
+				name,
+			)
+		}
+
+		canonical := http.CanonicalHeaderKey(name)
+
+		if _, exists := seen[canonical]; exists {
+			return fmt.Errorf(
+				"duplicate forwarded HTTP header: %s",
+				canonical,
+			)
+		}
+
+		seen[canonical] = struct{}{}
 	}
 
 	return nil

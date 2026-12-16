@@ -116,7 +116,12 @@ func (p *Proxy) Run(
 	stopOnDisconnect := context.AfterFunc(downstream.finished, func() {
 		stopDial(context.Cause(downstream.finished))
 	})
-	upstream, err := p.connectUpstream(dialCtx)
+	upstream, err := p.connectUpstream(
+		dialCtx,
+		downstream.forwardedHeaders,
+	)
+
+	downstream.forwardedHeaders = nil
 	stopOnDisconnect()
 	stopDial(nil)
 	if runCtx.Err() == nil && downstream.finished.Err() != nil {

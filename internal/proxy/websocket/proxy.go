@@ -75,6 +75,10 @@ func New(
 		options.Upstream.Headers,
 	)
 
+	options.Upstream.ForwardHeaders = cloneForwardHeaders(
+		options.Upstream.ForwardHeaders,
+	)
+
 	downstreamToUpstreamSeed := deriveDirectionalSeed(
 		options.Seed,
 		DownstreamToUpstream,

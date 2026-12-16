@@ -3,6 +3,7 @@ package websocket
 import (
 	"context"
 	"fmt"
+	"net/http"
 
 	ws "github.com/coder/websocket"
 
@@ -11,6 +12,7 @@ import (
 
 func (p *Proxy) connectUpstream(
 	ctx context.Context,
+	forwardedHeaders http.Header,
 ) (*ws.Conn, error) {
 	dialCtx, cancel := context.WithTimeout(
 		ctx,
@@ -18,12 +20,16 @@ func (p *Proxy) connectUpstream(
 	)
 	defer cancel()
 
+	headers := mergeUpstreamHeaders(
+		p.options.Upstream.Headers,
+		forwardedHeaders,
+	)
 	conn, err := transport.Dial(
 		dialCtx,
 		p.options.Upstream.URL,
 		&ws.DialOptions{
 			HTTPClient: p.client,
-			HTTPHeader: p.options.Upstream.Headers.Clone(),
+			HTTPHeader: headers,
 		},
 	)
 	if err != nil {

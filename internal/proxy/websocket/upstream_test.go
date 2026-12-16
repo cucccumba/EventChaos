@@ -489,6 +489,9 @@ func TestProxyRejectsUpstreamRedirect(t *testing.T) {
 	server := httptest.NewServer(
 		http.HandlerFunc(
 			func(w http.ResponseWriter, r *http.Request) {
+				if r.Header.Get("Authorization") != "Bearer downstream" {
+					t.Error("redirecting upstream did not receive forwarded authorization")
+				}
 				http.Redirect(
 					w,
 					r,
@@ -505,6 +508,7 @@ func TestProxyRejectsUpstreamRedirect(t *testing.T) {
 	options.Upstream.URL = "ws" +
 		strings.TrimPrefix(server.URL, "http")
 
+	options.Upstream.ForwardHeaders = []string{"Authorization"}
 	options.Upstream.Headers = http.Header{
 		"X-API-Key": {"secret-api-key"},
 	}
@@ -529,7 +533,9 @@ func TestProxyRejectsUpstreamRedirect(t *testing.T) {
 	client, _, err := ws.Dial(
 		ctx,
 		proxy.URL(),
-		nil,
+		&ws.DialOptions{HTTPHeader: http.Header{
+			"Authorization": {"Bearer downstream"},
+		}},
 	)
 	if err != nil {
 		t.Fatal(err)

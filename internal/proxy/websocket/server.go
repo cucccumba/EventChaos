@@ -14,6 +14,9 @@ import (
 type acceptedDownstream struct {
 	conn   *ws.Conn
 	reader *transport.Reader
+
+	forwardedHeaders http.Header
+
 	// The cancellation cause is the terminal socket read error.
 	finished context.Context
 }
@@ -69,6 +72,11 @@ func (p *Proxy) handleRequest(
 
 	defer p.workers.Done()
 
+	forwardedHeaders := extractForwardedHeaders(
+		r.Header,
+		p.options.Upstream.ForwardHeaders,
+	)
+
 	conn, err := ws.Accept(w, r, nil)
 
 	p.mu.Lock()
@@ -92,7 +100,12 @@ func (p *Proxy) handleRequest(
 
 	finished, finish := context.WithCancelCause(context.Background())
 	reader := transport.NewReader(p.options.Downstream.ReadBuffer)
-	p.downstream = &acceptedDownstream{conn: conn, reader: reader, finished: finished}
+	p.downstream = &acceptedDownstream{
+		conn:             conn,
+		reader:           reader,
+		finished:         finished,
+		forwardedHeaders: forwardedHeaders,
+	}
 
 	close(p.clientReady)
 
