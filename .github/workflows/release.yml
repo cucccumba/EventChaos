@@ -1,0 +1,68 @@
+name: Release binaries
+
+on:
+  release:
+    types: [published]
+
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: Build and publish binaries
+    runs-on: ubuntu-latest
+
+    env:
+      RELEASE_TAG: ${{ inputs.tag || github.event.release.tag_name }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+        with:
+          ref: refs/tags/${{ env.RELEASE_TAG }}
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - name: Build binaries
+        shell: bash
+        run: |
+          mkdir -p dist
+
+          for os in linux windows darwin; do
+            for arch in amd64 arm64; do
+              name="eventchaos-${os}-${arch}"
+
+              if [ "$os" = "windows" ]; then
+                name="${name}.exe"
+              fi
+
+              GOOS="$os" \
+              GOARCH="$arch" \
+              CGO_ENABLED=0 \
+              go build \
+                -trimpath \
+                -ldflags="-s -w -X main.version=${RELEASE_TAG}" \
+                -o "dist/${name}" \
+                ./cmd/eventchaos
+            done
+          done
+
+      - name: Generate checksums
+        working-directory: dist
+        run: sha256sum eventchaos-* > checksums.txt
+
+      - name: Upload release assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release upload "$RELEASE_TAG" dist/* --clobber

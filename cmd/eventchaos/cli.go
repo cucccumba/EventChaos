@@ -88,7 +88,7 @@ func runCLI(
 		_, err := fmt.Fprintf(
 			stdout,
 			"EventChaos %s\n",
-			version,
+			getVersion(),
 		)
 
 		return err
