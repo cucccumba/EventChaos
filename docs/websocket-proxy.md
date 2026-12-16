@@ -207,6 +207,10 @@ Server certificate verification is enabled by default. The optional `insecure_sk
 For local development and controlled testing environments, EventChaos allows upstream TLS certificate verification to be disabled.
 
 ```yaml
+version: 1
+name: websocket-proxy-insecure-tls
+seed: 42
+
 proxy:
   type: websocket
 
