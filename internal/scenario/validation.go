@@ -37,45 +37,79 @@ func (s *Scenario) Validate() (*ValidatedScenario, error) {
 		seed = *s.Seed
 	}
 
+	result := &ValidatedScenario{
+		Version:     s.Version,
+		Name:        s.Name,
+		Description: s.Description,
+		Seed:        seed,
+	}
+
+	if s.Proxy != nil {
+		if err := s.validateProxyMode(result); err != nil {
+			return nil, err
+		}
+	} else {
+		if err := s.validateStreamingMode(result); err != nil {
+			return nil, err
+		}
+	}
+
+	return result, nil
+}
+
+func (s *Scenario) validateStreamingMode(
+	result *ValidatedScenario,
+) error {
 	source, err := validateSource(s.Source)
 	if err != nil {
-		return nil, fmt.Errorf("source: %w", err)
+		return fmt.Errorf("source: %w", err)
 	}
 
 	sink, err := validateSink(s.Sink)
 	if err != nil {
-		return nil, fmt.Errorf("sink: %w", err)
+		return fmt.Errorf("sink: %w", err)
 	}
 
-	transforms := make(
+	transforms, err := validateTransformers(
+		s.Transforms,
+	)
+	if err != nil {
+		return fmt.Errorf("transforms: %w", err)
+	}
+
+	result.Source = source
+	result.Sink = sink
+	result.Transforms = transforms
+
+	return nil
+}
+
+func validateTransformers(
+	components []ComponentConfig,
+) ([]TransformerConfig, error) {
+	result := make(
 		[]TransformerConfig,
 		0,
-		len(s.Transforms),
+		len(components),
 	)
 
-	for i, component := range s.Transforms {
-		transform, err := validateTransformer(component)
+	for i, component := range components {
+		transformer, err := validateTransformer(
+			component,
+		)
 		if err != nil {
 			return nil, fmt.Errorf(
-				"transforms[%d] (%s): %w",
+				"[%d] (%s): %w",
 				i,
 				component.Type,
 				err,
 			)
 		}
 
-		transforms = append(transforms, transform)
+		result = append(result, transformer)
 	}
 
-	return &ValidatedScenario{
-		Version:     s.Version,
-		Name:        s.Name,
-		Description: s.Description,
-		Seed:        seed,
-		Source:      source,
-		Transforms:  transforms,
-		Sink:        sink,
-	}, nil
+	return result, nil
 }
 
 func validateSource(

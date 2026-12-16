@@ -266,7 +266,7 @@ func TestValidateInvalidTransformers(t *testing.T) {
 				t.Fatalf("unexpected error: %v", err)
 			}
 
-			if !strings.Contains(err.Error(), "transforms[0]") {
+			if !strings.Contains(err.Error(), "transforms: [0]") {
 				t.Fatalf("missing transformer index: %v", err)
 			}
 		})
