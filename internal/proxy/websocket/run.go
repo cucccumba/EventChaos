@@ -119,6 +119,7 @@ func (p *Proxy) Run(
 	upstream, err := p.connectUpstream(
 		dialCtx,
 		downstream.forwardedHeaders,
+		downstream.conn.Subprotocol(),
 	)
 
 	downstream.forwardedHeaders = nil

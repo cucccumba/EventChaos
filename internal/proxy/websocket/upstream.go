@@ -13,6 +13,7 @@ import (
 func (p *Proxy) connectUpstream(
 	ctx context.Context,
 	forwardedHeaders http.Header,
+	subprotocol string,
 ) (*ws.Conn, error) {
 	dialCtx, cancel := context.WithTimeout(
 		ctx,
@@ -24,12 +25,20 @@ func (p *Proxy) connectUpstream(
 		p.options.Upstream.Headers,
 		forwardedHeaders,
 	)
+
+	var protocols []string
+
+	if subprotocol != "" {
+		protocols = []string{subprotocol}
+	}
+
 	conn, err := transport.Dial(
 		dialCtx,
 		p.options.Upstream.URL,
 		&ws.DialOptions{
-			HTTPClient: p.client,
-			HTTPHeader: headers,
+			HTTPClient:   p.client,
+			HTTPHeader:   headers,
+			Subprotocols: protocols,
 		},
 	)
 	if err != nil {
@@ -37,6 +46,12 @@ func (p *Proxy) connectUpstream(
 			"connect upstream: %w",
 			err,
 		)
+	}
+
+	if conn.Subprotocol() != subprotocol {
+		_ = conn.CloseNow()
+
+		return nil, ErrSubprotocolMismatch
 	}
 
 	conn.SetReadLimit(

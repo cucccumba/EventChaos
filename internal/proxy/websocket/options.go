@@ -56,7 +56,16 @@ type DownstreamOptions struct {
 
 	ReadBuffer transport.ReadBufferLimits
 
-	TLSConfig *tls.Config
+	TLSConfig      *tls.Config
+	OriginPatterns []string
+
+	// Subprotocols contains the supported WebSocket
+	// application protocols in server preference order.
+	Subprotocols []string
+
+	// RequireSubprotocol rejects downstream requests
+	// that do not offer a supported subprotocol.
+	RequireSubprotocol bool
 }
 
 func DefaultOptions() Options {
@@ -227,6 +236,22 @@ func (o DownstreamOptions) Validate() error {
 
 	if err := validateDownstreamTLS(o.TLSConfig); err != nil {
 		return fmt.Errorf("TLS: %w", err)
+	}
+
+	if err := transport.ValidateOriginPatterns(
+		o.OriginPatterns,
+	); err != nil {
+		return fmt.Errorf("origin patterns: %w", err)
+	}
+
+	if err := validateSubprotocols(o.Subprotocols); err != nil {
+		return fmt.Errorf("subprotocols: %w", err)
+	}
+
+	if o.RequireSubprotocol && len(o.Subprotocols) == 0 {
+		return fmt.Errorf(
+			"required subprotocol needs at least one supported protocol",
+		)
 	}
 
 	return nil

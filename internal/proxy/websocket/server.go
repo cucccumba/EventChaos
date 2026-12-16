@@ -41,6 +41,24 @@ func (p *Proxy) handleRequest(
 		return
 	}
 
+	offered := offeredSubprotocols(r.Header)
+
+	selected := selectSubprotocol(
+		p.options.Downstream.Subprotocols,
+		offered,
+	)
+
+	if p.options.Downstream.RequireSubprotocol &&
+		selected == "" {
+		http.Error(
+			w,
+			"supported websocket subprotocol required",
+			http.StatusBadRequest,
+		)
+
+		return
+	}
+
 	p.mu.Lock()
 
 	if p.closed {
@@ -77,7 +95,20 @@ func (p *Proxy) handleRequest(
 		p.options.Upstream.ForwardHeaders,
 	)
 
-	conn, err := ws.Accept(w, r, nil)
+	var protocols []string
+
+	if selected != "" {
+		protocols = []string{selected}
+	}
+
+	conn, err := ws.Accept(
+		w,
+		r,
+		&ws.AcceptOptions{
+			OriginPatterns: p.options.Downstream.OriginPatterns,
+			Subprotocols:   protocols,
+		},
+	)
 
 	p.mu.Lock()
 	p.accepting = false

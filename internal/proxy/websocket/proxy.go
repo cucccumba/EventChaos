@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"slices"
 	"sync"
 
 	ws "github.com/coder/websocket"
@@ -87,6 +88,14 @@ func New(
 	upstreamToDownstreamSeed := deriveDirectionalSeed(
 		options.Seed,
 		UpstreamToDownstream,
+	)
+
+	options.Downstream.OriginPatterns = slices.Clone(
+		options.Downstream.OriginPatterns,
+	)
+
+	options.Downstream.Subprotocols = slices.Clone(
+		options.Downstream.Subprotocols,
 	)
 
 	downstreamToUpstreamPipeline, err := buildPipeline(
