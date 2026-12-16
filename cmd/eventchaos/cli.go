@@ -143,6 +143,7 @@ func runScenario(
 		ctx,
 		options.ScenarioPath,
 		stdout,
+		stderr,
 	)
 
 	finishedAt := time.Now()
@@ -182,6 +183,7 @@ func executeScenario(
 	ctx context.Context,
 	path string,
 	output io.Writer,
+	diagnostics io.Writer,
 ) (runner.Result, error) {
 	if err := ctx.Err(); err != nil {
 		return runner.Result{}, err
@@ -191,10 +193,22 @@ func executeScenario(
 		return runner.Result{}, err
 	}
 
-	return runner.RunFile(
+	return runner.RunFileWithOptions(
 		ctx,
 		path,
 		output,
+		runner.Options{
+			OnProxyListening: func(url string) error {
+				_, err := fmt.Fprintf(
+					diagnostics,
+					"WebSocket proxy listening at %s\n"+
+						"Waiting for downstream client...\n",
+					url,
+				)
+
+				return err
+			},
+		},
 	)
 }
 

@@ -14,6 +14,20 @@ func RunFile(
 	path string,
 	output io.Writer,
 ) (Result, error) {
+	return RunFileWithOptions(
+		ctx,
+		path,
+		output,
+		Options{},
+	)
+}
+
+func RunFileWithOptions(
+	ctx context.Context,
+	path string,
+	output io.Writer,
+	options Options,
+) (Result, error) {
 	if err := ctx.Err(); err != nil {
 		return Result{}, err
 	}
@@ -23,13 +37,32 @@ func RunFile(
 		return Result{}, err
 	}
 
-	return Run(ctx, definition, output)
+	return RunWithOptions(
+		ctx,
+		definition,
+		output,
+		options,
+	)
 }
 
 func Run(
 	ctx context.Context,
 	definition *scenario.Scenario,
 	output io.Writer,
+) (Result, error) {
+	return RunWithOptions(
+		ctx,
+		definition,
+		output,
+		Options{},
+	)
+}
+
+func RunWithOptions(
+	ctx context.Context,
+	definition *scenario.Scenario,
+	output io.Writer,
+	options Options,
 ) (Result, error) {
 	if err := ctx.Err(); err != nil {
 		return Result{}, err
@@ -42,13 +75,32 @@ func Run(
 		)
 	}
 
-	return Execute(ctx, cfg, output)
+	return ExecuteWithOptions(
+		ctx,
+		cfg,
+		output,
+		options,
+	)
 }
 
 func Execute(
 	ctx context.Context,
 	cfg *scenario.ValidatedScenario,
 	output io.Writer,
+) (Result, error) {
+	return ExecuteWithOptions(
+		ctx,
+		cfg,
+		output,
+		Options{},
+	)
+}
+
+func ExecuteWithOptions(
+	ctx context.Context,
+	cfg *scenario.ValidatedScenario,
+	output io.Writer,
+	options Options,
 ) (Result, error) {
 	if cfg == nil {
 		return Result{}, errors.New(
@@ -71,7 +123,7 @@ func Execute(
 	}
 
 	if result.Mode == ModeProxy {
-		return executeProxy(ctx, cfg, result)
+		return executeProxy(ctx, cfg, result, options)
 	}
 
 	return executeStreaming(

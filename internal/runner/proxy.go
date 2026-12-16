@@ -12,8 +12,9 @@ func executeProxy(
 	ctx context.Context,
 	cfg *scenario.ValidatedScenario,
 	result Result,
+	options Options,
 ) (Result, error) {
-	proxy, _, err := factory.BuildProxy(
+	proxy, cleanup, err := factory.BuildProxy(
 		ctx,
 		cfg.Proxy,
 		cfg.Seed,
@@ -23,6 +24,21 @@ func executeProxy(
 			"build proxy: %w",
 			executionError(ctx, err),
 		)
+	}
+
+	if options.OnProxyListening != nil {
+		if err := options.OnProxyListening(
+			proxy.URL(),
+		); err != nil {
+			return result, joinCleanupError(
+				fmt.Errorf(
+					"notify proxy listening: %w",
+					err,
+				),
+				"proxy",
+				cleanup(),
+			)
+		}
 	}
 
 	stats, err := proxy.Run(ctx)
