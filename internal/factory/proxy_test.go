@@ -4,10 +4,12 @@ import (
 	"context"
 	"errors"
 	"net"
+	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/cucccumba/eventchaos/internal/scenario"
+	tlsconfig "github.com/cucccumba/eventchaos/internal/scenario/tls"
 )
 
 func validProxyConfig(
@@ -212,5 +214,101 @@ func TestBuildProxyCleanup(t *testing.T) {
 			"repeated cleanup failed: %v",
 			err,
 		)
+	}
+}
+
+func TestBuildProxyMissingUpstreamCA(t *testing.T) {
+	cfg := validProxyConfig(t)
+
+	cfg.Upstream.URL =
+		"wss://localhost:9090/events"
+
+	cfg.Upstream.TLS = &tlsconfig.Config{
+		CAFile: filepath.Join(
+			t.TempDir(),
+			"missing-ca.crt",
+		),
+	}
+
+	proxy, cleanup, err := BuildProxy(
+		t.Context(),
+		cfg,
+		42,
+	)
+
+	if err == nil {
+		t.Fatal("expected TLS initialization error")
+	}
+
+	if proxy != nil || cleanup != nil {
+		t.Fatal("unexpected initialized resources")
+	}
+
+	if !strings.Contains(
+		err.Error(),
+		"build upstream TLS configuration",
+	) {
+		t.Fatalf("unexpected error: %v", err)
+	}
+}
+
+func TestBuildProxyMissingDownstreamCertificate(
+	t *testing.T,
+) {
+	cfg := validProxyConfig(t)
+
+	dir := t.TempDir()
+
+	cfg.Downstream.TLS = &tlsconfig.ServerConfig{
+		CertFile: filepath.Join(dir, "missing.crt"),
+		KeyFile:  filepath.Join(dir, "missing.key"),
+	}
+
+	proxy, cleanup, err := BuildProxy(
+		t.Context(),
+		cfg,
+		42,
+	)
+
+	if err == nil {
+		t.Fatal("expected TLS initialization error")
+	}
+
+	if proxy != nil || cleanup != nil {
+		t.Fatal("unexpected initialized resources")
+	}
+
+	if !strings.Contains(
+		err.Error(),
+		"build downstream TLS configuration",
+	) {
+		t.Fatalf("unexpected error: %v", err)
+	}
+}
+
+func TestBuildProxyWithUpstreamInsecureTLS(
+	t *testing.T,
+) {
+	cfg := validProxyConfig(t)
+
+	cfg.Upstream.URL =
+		"wss://localhost:9090/events"
+
+	cfg.Upstream.TLS = &tlsconfig.Config{
+		InsecureSkipVerify: true,
+	}
+
+	proxy, cleanup, err := BuildProxy(
+		t.Context(),
+		cfg,
+		42,
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cleanup()
+
+	if !strings.HasPrefix(proxy.URL(), "ws://") {
+		t.Fatal("upstream TLS affected downstream scheme")
 	}
 }

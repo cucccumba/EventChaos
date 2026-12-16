@@ -3,9 +3,11 @@ package websocket
 import (
 	"errors"
 	"fmt"
+	"net/url"
 
 	runtimeproxy "github.com/cucccumba/eventchaos/internal/proxy/websocket"
 	"github.com/cucccumba/eventchaos/internal/scenario/params"
+	tlsconfig "github.com/cucccumba/eventchaos/internal/scenario/tls"
 )
 
 func ValidateProxy(
@@ -84,6 +86,7 @@ func validateProxyUpstream(
 		"write_timeout",
 		"max_message_size",
 		"read_buffer",
+		"tls",
 	); err != nil {
 		return cfg, err
 	}
@@ -161,6 +164,14 @@ func validateProxyUpstream(
 		return cfg, fmt.Errorf("read_buffer: %w", err)
 	}
 
+	cfg.TLS, err = validateProxyUpstreamTLS(
+		parameters,
+		cfg.URL,
+	)
+	if err != nil {
+		return cfg, fmt.Errorf("tls: %w", err)
+	}
+
 	return cfg, nil
 }
 
@@ -184,6 +195,7 @@ func validateProxyDownstream(
 		"origin_patterns",
 		"subprotocols",
 		"require_subprotocol",
+		"tls",
 	); err != nil {
 		return cfg, err
 	}
@@ -309,5 +321,71 @@ func validateProxyDownstream(
 			defaults.HandshakeWriteTimeout
 	}
 
+	cfg.TLS, err = validateProxyDownstreamTLS(
+		parameters,
+	)
+	if err != nil {
+		return cfg, fmt.Errorf("tls: %w", err)
+	}
 	return cfg, nil
+}
+
+func validateProxyUpstreamTLS(
+	parameters map[string]any,
+	rawURL string,
+) (*tlsconfig.Config, error) {
+	if _, exists := parameters["tls"]; !exists {
+		return nil, nil
+	}
+
+	raw, err := params.MapParam(
+		parameters,
+		"tls",
+	)
+	if err != nil {
+		return nil, err
+	}
+
+	parsed, err := url.Parse(rawURL)
+	if err != nil {
+		return nil, errors.New(
+			"invalid websocket URL",
+		)
+	}
+
+	if parsed.Scheme != "wss" {
+		return nil, errors.New(
+			"TLS configuration requires wss scheme",
+		)
+	}
+
+	cfg, err := tlsconfig.Validate(raw)
+	if err != nil {
+		return nil, err
+	}
+
+	return &cfg, nil
+}
+
+func validateProxyDownstreamTLS(
+	parameters map[string]any,
+) (*tlsconfig.ServerConfig, error) {
+	if _, exists := parameters["tls"]; !exists {
+		return nil, nil
+	}
+
+	raw, err := params.MapParam(
+		parameters,
+		"tls",
+	)
+	if err != nil {
+		return nil, err
+	}
+
+	cfg, err := tlsconfig.ValidateServer(raw)
+	if err != nil {
+		return nil, err
+	}
+
+	return &cfg, nil
 }

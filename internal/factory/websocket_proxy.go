@@ -36,6 +36,29 @@ func buildWebSocketProxy(
 
 	options.Seed = seed
 
+	upstreamTLS, err := buildClientTLS(
+		cfg.Upstream.TLS,
+	)
+	if err != nil {
+		return nil, nil, fmt.Errorf(
+			"build upstream TLS configuration: %w",
+			err,
+		)
+	}
+
+	downstreamTLS, err := buildServerTLS(
+		cfg.Downstream.TLS,
+	)
+	if err != nil {
+		return nil, nil, fmt.Errorf(
+			"build downstream TLS configuration: %w",
+			err,
+		)
+	}
+
+	options.Upstream.TLSConfig = upstreamTLS
+	options.Downstream.TLSConfig = downstreamTLS
+
 	options.DownstreamToUpstream.TransformerFactory =
 		buildTransformerFactory(
 			cfg.DownstreamToUpstream.Transforms,

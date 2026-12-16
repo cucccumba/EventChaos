@@ -6,6 +6,7 @@ import (
 	"time"
 
 	runtimeproxy "github.com/cucccumba/eventchaos/internal/proxy/websocket"
+	tlsconfig "github.com/cucccumba/eventchaos/internal/scenario/tls"
 	transport "github.com/cucccumba/eventchaos/internal/transport/websocket"
 )
 
@@ -27,6 +28,8 @@ type ProxyUpstreamConfig struct {
 	MaxMessageSize int64
 
 	ReadBuffer transport.ReadBufferLimits
+
+	TLS *tlsconfig.Config
 }
 
 type ProxyDownstreamConfig struct {
@@ -46,6 +49,8 @@ type ProxyDownstreamConfig struct {
 	OriginPatterns     []string
 	Subprotocols       []string
 	RequireSubprotocol bool
+
+	TLS *tlsconfig.ServerConfig
 }
 
 func (c ProxyConfig) RuntimeOptions() runtimeproxy.Options {
