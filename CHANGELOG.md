@@ -41,8 +41,6 @@ All notable changes to EventChaos will be documented in this file.
 - Legacy transformer ordering and seed derivation are preserved.
 - Existing streaming scenarios remain supported.
 - Existing streaming JSON report format is preserved.
-- Existing environment-based execution remains supported.
-- Legacy transformer ordering and seed derivation are preserved.
 
 ## [0.1.0-alpha.2] - 2026-12-13
 
