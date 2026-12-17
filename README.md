@@ -270,7 +270,7 @@ eventchaos run examples/scenarios/duplicate.yaml
 Alternatively, run directly from source:
 
 ```bash
-go run ./cmd/eventchaos run examples/scenarios/duplicate.yaml
+eventchaos run examples/scenarios/duplicate.yaml
 ```
 
 ### WebSocket Output
@@ -278,7 +278,7 @@ go run ./cmd/eventchaos run examples/scenarios/duplicate.yaml
 Stream transformed events to an application over WebSocket:
 
 ```bash
-go run ./cmd/eventchaos run examples/scenarios/websocket/server-sink.yaml
+eventchaos run examples/scenarios/websocket/server-sink.yaml
 ```
 
 Connect your application or a WebSocket client to
@@ -297,7 +297,7 @@ modifying its event processing implementation.
 ```bash
 export UPSTREAM_WS_URL=ws://localhost:9090/events
 
-go run ./cmd/eventchaos run \
+eventchaos run \
   examples/scenarios/websocket/proxy-chaos.yaml \
   --report proxy-report.json
 ```
