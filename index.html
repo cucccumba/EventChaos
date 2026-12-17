@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>EventChaos — Deterministic Chaos Testing for Event-Driven Systems</title>
+<meta name="description" content="Open-source Go toolkit for reproducible message-level fault injection. Duplicate, drop, reorder and delay WebSocket messages using declarative YAML scenarios.">
+<link rel="canonical" href="https://cucccumba.github.io/EventChaos/">
+<meta property="og:title" content="EventChaos — Message-level chaos testing"><meta property="og:description" content="Test event delivery resilience with reproducible WebSocket chaos experiments."><meta property="og:type" content="website"><meta property="og:url" content="https://cucccumba.github.io/EventChaos/">
+<meta name="theme-color" content="#0b1422">
+<link rel="icon" href="favicon.svg" type="image/svg+xml"><link rel="stylesheet" href="style.css">
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"SoftwareApplication","name":"EventChaos","applicationCategory":"DeveloperApplication","operatingSystem":"Linux, macOS, Windows","url":"https://cucccumba.github.io/EventChaos/","downloadUrl":"https://github.com/cucccumba/EventChaos/releases","license":"https://www.apache.org/licenses/LICENSE-2.0","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"description":"Deterministic message-level chaos testing toolkit for event-driven systems."}</script>
+</head>
+<body><header class="wrap"><a class="brand" href="./">EventChaos</a><nav aria-label="Main navigation"><a href="#features">Features</a><a href="#start">Quick start</a><a href="https://github.com/cucccumba/EventChaos">GitHub ↗</a></nav></header>
+<main class="wrap"><section class="hero"><div class="eyebrow">OPEN SOURCE / GO / ALPHA</div><h1>Make event delivery<br><span>fail on purpose.</span></h1><p class="lead">EventChaos is a deterministic chaos testing toolkit for event-driven systems. Inject controlled message-level faults into live WebSocket connections without changing application event-processing code.</p><div class="actions"><a class="primary" href="https://github.com/cucccumba/EventChaos/releases">Download binaries</a><a class="secondary" href="https://github.com/cucccumba/EventChaos/tree/main/examples/demo">Run the demo ↗</a></div><p class="sub">Linux · macOS · Windows &nbsp; / &nbsp; Apache 2.0</p></section>
+<section class="experiment" aria-labelledby="experiment"><div class="eyebrow">OBSERVED EXPERIMENT / SEED 42</div><h2 id="experiment">Ten received events. Only eight unique.</h2><div class="stream"><span>Original</span><div class="tiles"><b>1</b><b>2</b><b>3</b><b>4</b><b>5</b><b>6</b><b>7</b><b>8</b><b>9</b><b>10</b></div></div><div class="pipeline">Duplicate 50% <i>→</i> Drop 10% <i>→</i> Reorder window 3</div><div class="stream"><span>Observed</span><div class="tiles"><b>1</b><b class="dup">1</b><b>3</b><b class="order">2</b><b>5</b><b class="dup">5</b><b class="order">4</b><b>6</b><b>7</b><b>8</b></div></div><div class="stats"><div><strong>80%</strong>Delivery completeness</div><div><strong>2</strong>Duplicate events</div><div><strong>2</strong>Out of order</div><div><strong>2</strong>Missing events</div></div><p class="sub">Actual results from v0.1.0-alpha.3. The proxy also transformed subscription acknowledgements. Identical counters were observed in two runs; network timing may vary.</p></section>
+<section id="features"><div class="eyebrow">MESSAGE-LEVEL FAULT INJECTION</div><h2>Test the behavior of your application.</h2><div class="grid"><article><h3>Duplicate</h3><p>Simulate repeated delivery and exercise idempotency.</p></article><article><h3>Drop</h3><p>Remove selected messages and test recovery from missing events.</p></article><article><h3>Reorder</h3><p>Shuffle messages within configurable windows.</p></article><article><h3>Delay</h3><p>Inject synchronous delays into individual messages.</p></article><article><h3>Reproducible scenarios</h3><p>Compose YAML pipelines with deterministic seeds and inspect JSON execution reports.</p></article><article><h3>Bidirectional WebSocket proxy</h3><p>Independent request and response pipelines, TLS/mTLS and explicit authentication header forwarding.</p></article></div></section>
+<section id="start"><div class="eyebrow">QUICK START</div><h2>Start with a local event stream.</h2><p>Download a binary from <a href="https://github.com/cucccumba/EventChaos/releases">GitHub Releases</a>, make it executable where necessary, and put it on your PATH. Create these two files in your working directory.</p><div class="codegrid"><div><h3>events.jsonl</h3><pre><code>{"id":"1","type":"created"}
+{"id":"2","type":"updated"}
+{"id":"3","type":"deleted"}</code></pre></div><div><h3>scenario.yaml</h3><pre><code>version: 1
+name: duplicate-delivery
+seed: 42
+source:
+  type: jsonl
+  path: events.jsonl
+transforms:
+  - type: duplicate
+    probability: 1.0
+sink:
+  type: stdout</code></pre></div></div><pre><code>eventchaos run scenario.yaml --report report.json</code></pre><p>Each input event is duplicated. For a live WebSocket experiment, follow the <a href="https://github.com/cucccumba/EventChaos/tree/main/examples/demo">demo instructions</a>.</p></section>
+<section><div class="eyebrow">DOCUMENTATION</div><h2>Explore the implementation.</h2><div class="grid links"><a href="https://github.com/cucccumba/EventChaos/blob/main/docs/architecture.md">Architecture ↗</a><a href="https://github.com/cucccumba/EventChaos/blob/main/docs/websocket-proxy.md">WebSocket proxy ↗</a><a href="https://github.com/cucccumba/EventChaos/blob/main/docs/scenarios.md">YAML scenarios ↗</a><a href="https://github.com/cucccumba/EventChaos/blob/main/docs/reports.md">Execution reports ↗</a></div><p class="sub">EventChaos is an alpha-stage testing tool for controlled environments, not a production reverse proxy. The current proxy supports one downstream session per execution. Kafka integration is planned, not yet available.</p></section></main>
+<footer class="wrap"><span>EventChaos · Apache 2.0</span><a href="https://github.com/cucccumba/EventChaos/issues">Feedback & issues ↗</a></footer></body></html>
