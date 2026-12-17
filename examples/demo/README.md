@@ -19,7 +19,7 @@ flowchart LR
 - `client.py` — terminal client that detects duplicate, missing and out-of-order sequence numbers.
 - `proxy.yaml` — EventChaos scenario with independent directional transformations (delay, duplicate, drop and reorder).
 - `requirements.txt` — Python dependencies.
-- `publish-events.ps1` — publishes ten sample events at 300 ms intervals using PowerShell.
+- `publish_events.ps1` — publishes ten sample events at 300 ms intervals using PowerShell.
 
 ## Prerequisites
 
@@ -109,14 +109,14 @@ Wait until the client prints `READY topic=demo.events` and the server logs the s
 Terminal 3, Windows (PowerShell):
 
 ```powershell
-.\publish-events.ps1
+.\publish_events.ps1
 ```
 
 If PowerShell blocks the script, review its contents first. You can permit execution for the current terminal only:
 
 ```powershell
 Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass
-.\publish-events.ps1
+.\publish_events.ps1
 ```
 
 Linux/macOS:
@@ -220,7 +220,7 @@ python client.py --url ws://127.0.0.1:9090/events --expected-events 10
 Terminal 3 (PowerShell):
 
 ```powershell
-.\publish-events.ps1
+.\publish_events.ps1
 ```
 
 On Linux/macOS, repeat the publishing loop from step 3. Publish exactly ten events, then let the client finish after its idle timeout. Wait for EventChaos to terminate and write `report.json`.
