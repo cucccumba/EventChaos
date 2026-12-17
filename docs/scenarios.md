@@ -7,13 +7,13 @@ Scenarios describe the event source, an ordered transformation pipeline, and the
 ## Quick Start
 
 ```bash
-go run ./cmd/eventchaos run examples/scenarios/duplicate.yaml
+eventchaos run examples/scenarios/duplicate.yaml
 ```
 
 Validate a scenario without executing it:
 
 ```bash
-go run ./cmd/eventchaos validate examples/scenarios/duplicate.yaml
+eventchaos validate examples/scenarios/duplicate.yaml
 ```
 
 ## Execution Modes
@@ -217,7 +217,7 @@ Execution duration and external transport behavior are not guaranteed to be dete
 Generate a machine-readable execution report:
 
 ```bash
-go run ./cmd/eventchaos run scenario.yaml --report report.json
+eventchaos run scenario.yaml --report report.json
 ```
 
 See [Execution Reports](reports.md) for the report format.

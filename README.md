@@ -96,48 +96,182 @@ flowchart LR
 Each direction maintains independent transformer instances,
 random seeds, buffers, and execution metrics.
 
+## Installation
+
+### Pre-built Binaries
+
+Download the binary for your operating system and architecture
+from the [GitHub Releases](https://github.com/cucccumba/EventChaos/releases) page.
+
+Go is not required when using pre-built binaries.
+
+#### Linux / macOS
+
+Rename the downloaded binary and make it executable.
+
+On Linux x86-64:
+
+```bash
+mv eventchaos-linux-amd64 eventchaos
+chmod +x eventchaos
+```
+
+Optionally, install it globally:
+
+```bash
+sudo mv eventchaos /usr/local/bin/eventchaos
+```
+
+Verify the installation:
+
+```bash
+eventchaos help
+```
+
+If you skipped the global installation, use `./eventchaos` instead.
+
+#### Windows
+
+On Windows x86-64, rename the downloaded binary:
+
+```powershell
+Rename-Item eventchaos-windows-amd64.exe eventchaos.exe
+```
+
+Run EventChaos:
+
+```powershell
+.\eventchaos.exe help
+```
+
+Optionally, add the directory containing `eventchaos.exe`
+to your `PATH` environment variable.
+
+### Install from Source
+
+Requires Go 1.27.4 or later.
+
+```bash
+go install github.com/cucccumba/eventchaos/cmd/eventchaos@v0.1.0-alpha.3
+```
+
+Make sure your Go binary directory is included in `PATH`.
+
+### Build from Source
+
+```bash
+git clone https://github.com/cucccumba/EventChaos.git
+cd EventChaos
+go build -trimpath -o eventchaos ./cmd/eventchaos
+```
+
+On Windows:
+
+```powershell
+go build -trimpath -o eventchaos.exe ./cmd/eventchaos
+```
+
 ## Quick Start
 
-Clone the repository:
+Install EventChaos using one of the methods described
+in the [Installation](#installation) section.
+
+The following example demonstrates deterministic event duplication.
+
+### Create an Event Stream
+
+Create a file named `events.jsonl`:
+
+```json
+{"id":"1","type":"created"}
+{"id":"2","type":"updated"}
+{"id":"3","type":"deleted"}
+```
+
+### Create a Chaos Scenario
+
+Create a file named `scenario.yaml`:
+
+```yaml
+version: 1
+name: duplicate-delivery
+description: Simulate at-least-once event delivery
+seed: 42
+
+source:
+  type: jsonl
+  path: events.jsonl
+
+transforms:
+  - type: duplicate
+    probability: 1.0
+
+sink:
+  type: stdout
+```
+
+### Run the Scenario
+
+```bash
+eventchaos run scenario.yaml
+```
+
+Every input event is duplicated:
+
+```text
+Input:   A B C
+Output:  A A B B C C
+```
+
+Save transformed events and generate an execution report:
+
+```bash
+eventchaos run scenario.yaml --report report.json > output.jsonl
+```
+
+Validate your scenario:
+
+```bash
+eventchaos validate scenario.yaml
+```
+
+Explore the available commands:
+
+```bash
+eventchaos help
+```
+
+On Windows, use `.\eventchaos.exe` if the binary is not
+available in `PATH`.
+
+On Linux or macOS, use `./eventchaos` when running a local binary.
+
+See [Declarative Scenarios](docs/scenarios.md) to create
+custom chaos experiments.
+
+### Example Scenarios
+
+The repository includes ready-to-use scenarios for recorded
+and live event streams.
+
+Clone the repository to explore the examples:
 
 ```bash
 git clone https://github.com/cucccumba/EventChaos.git
 cd EventChaos
 ```
 
-Run an example scenario:
+Run the duplication example:
+
+```bash
+eventchaos run examples/scenarios/duplicate.yaml
+```
+
+Alternatively, run directly from source:
 
 ```bash
 go run ./cmd/eventchaos run examples/scenarios/duplicate.yaml
 ```
-
-Every input event is duplicated:
-
-```text
-Input:   A B C D E
-Output:  A A B B C C D D E E
-```
-
-Save transformed events and generate an execution report:
-
-```bash
-go run ./cmd/eventchaos run examples/scenarios/duplicate.yaml \
-  --report report.json > output.jsonl
-```
-
-Validate your own scenario:
-
-```bash
-go run ./cmd/eventchaos validate scenario.yaml
-```
-
-Explore the available commands:
-
-```bash
-go run ./cmd/eventchaos help
-```
-
-See [Declarative Scenarios](docs/scenarios.md) to create custom chaos experiments.
 
 ### WebSocket Output
 
