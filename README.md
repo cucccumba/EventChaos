@@ -315,6 +315,16 @@ and reordering incoming events.
 See [WebSocket Chaos Proxy](docs/websocket-proxy.md) for configuration,
 authentication, TLS, execution behavior, and limitations.
 
+## Live Demo
+
+See EventChaos in action with a complete WebSocket chaos
+testing experiment.
+
+The demo includes a WebSocket server, an event-generating
+script, a monitoring client, and a reproducible chaos scenario.
+
+[Try the WebSocket Chaos Demo](examples/demo/README.md)
+
 ## Documentation
 
 | Document | Description |
