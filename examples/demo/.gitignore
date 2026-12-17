@@ -1,0 +1,5 @@
+.venv/
+__pycache__/
+localhost.pem
+localhost-key.pem
+report.json
