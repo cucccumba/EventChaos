@@ -14,7 +14,7 @@ func BuildProxy(
 	seed int64,
 ) (*runtimeproxy.Proxy, CleanupFunc, error) {
 	if err := ctx.Err(); err != nil {
-		return nil, nil, err
+		return nil, nil, context.Cause(ctx)
 	}
 
 	switch c := cfg.(type) {
