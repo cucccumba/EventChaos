@@ -27,6 +27,12 @@ func newChaosProxy(
 ) (*ws.Conn, *ws.Conn, <-chan proxyRunResult) {
 	t.Helper()
 
+	return newLimitedChaosProxy(t, ctx, modify, 0, 0)
+}
+
+func newLimitedChaosProxy(t *testing.T, ctx context.Context, modify func(*Options), maxInput, maxPublished uint64) (*ws.Conn, *ws.Conn, <-chan proxyRunResult) {
+	t.Helper()
+
 	upstreamURL, accepted := newTestUpstream(t)
 
 	options := validOptions()
@@ -48,7 +54,11 @@ func newChaosProxy(
 		_ = proxy.Close()
 	})
 
-	done := runProxyAsync(ctx, proxy)
+	done := make(chan proxyRunResult, 1)
+	go func() {
+		stats, err := proxy.Run(ctx, maxInput, maxPublished)
+		done <- proxyRunResult{stats: stats, err: err}
+	}()
 
 	client, _, err := ws.Dial(
 		ctx,

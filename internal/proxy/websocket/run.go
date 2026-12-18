@@ -106,10 +106,6 @@ func (p *Proxy) Run(
 
 	downstream, err = p.waitForClient(runCtx)
 	if err != nil {
-		if runCtx.Err() != nil {
-			return stats, context.Cause(runCtx)
-		}
-
 		return stats, fmt.Errorf(
 			"wait for downstream client: %w",
 			err,
