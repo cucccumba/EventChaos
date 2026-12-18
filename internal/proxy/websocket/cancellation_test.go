@@ -103,7 +103,7 @@ func TestProxyCloseBeforeRun(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	_, err = proxy.Run(t.Context())
+	_, err = proxy.Run(t.Context(), 0, 0)
 
 	if !errors.Is(err, ErrProxyClosed) {
 		t.Fatalf(

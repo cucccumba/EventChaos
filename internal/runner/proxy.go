@@ -58,7 +58,7 @@ func executeProxy(
 		}
 	}
 
-	stats, err := proxy.Run(ctx)
+	stats, err := proxy.Run(ctx, cfg.MaxInputEvents, cfg.MaxPublishedEvents)
 
 	result.ProxyStats = &stats
 

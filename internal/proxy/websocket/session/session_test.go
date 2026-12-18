@@ -76,6 +76,8 @@ func TestSessionReleasesResources(t *testing.T) {
 		time.Second,
 		engine.NewPipeline(),
 		engine.NewPipeline(),
+		0,
+		0,
 	)
 	runCtx, cancel := context.WithCancel(ctx)
 	cancel()

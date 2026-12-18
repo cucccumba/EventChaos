@@ -30,12 +30,14 @@ func newDirection(
 	destination *ws.Conn,
 	writeTimeout time.Duration,
 	pipeline *engine.Pipeline,
+	budget *EventBudget,
 ) *direction {
-	source := newDirectionSource(reader)
+	source := newDirectionSource(reader, budget)
 
 	sink := newDirectionSink(
 		destination,
 		writeTimeout,
+		budget,
 	)
 
 	executor := engine.New(

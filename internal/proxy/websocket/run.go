@@ -11,6 +11,8 @@ import (
 
 func (p *Proxy) Run(
 	ctx context.Context,
+	maxInputEvents uint64,
+	maxPublishedEvents uint64,
 ) (stats ProxyStats, err error) {
 	runCtx, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
@@ -155,6 +157,8 @@ func (p *Proxy) Run(
 		runCtx,
 		downstream,
 		upstream,
+		maxInputEvents,
+		maxPublishedEvents,
 	)
 	if err != nil {
 		if runCtx.Err() != nil {

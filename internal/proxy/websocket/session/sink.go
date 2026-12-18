@@ -14,6 +14,7 @@ import (
 type directionSink struct {
 	conn         *ws.Conn
 	writeTimeout time.Duration
+	budget       *EventBudget
 }
 
 var _ engine.Sink = (*directionSink)(nil)
@@ -21,10 +22,12 @@ var _ engine.Sink = (*directionSink)(nil)
 func newDirectionSink(
 	conn *ws.Conn,
 	writeTimeout time.Duration,
+	budget *EventBudget,
 ) *directionSink {
 	return &directionSink{
 		conn:         conn,
 		writeTimeout: writeTimeout,
+		budget:       budget,
 	}
 }
 
@@ -47,6 +50,10 @@ func (s *directionSink) Publish(
 		}
 	}
 
+	if err := s.budget.ReservePublication(ctx); err != nil {
+		return err
+	}
+
 	writeCtx, cancel := context.WithTimeout(
 		ctx,
 		s.writeTimeout,
@@ -66,11 +73,15 @@ func (s *directionSink) Publish(
 			err = writeCtx.Err()
 		}
 
+		s.budget.ReleasePublication(err)
+
 		return &OperationError{
 			Operation: OperationWrite,
 			Err:       err,
 		}
 	}
+
+	s.budget.CommitPublication()
 
 	return nil
 }

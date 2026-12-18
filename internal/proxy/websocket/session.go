@@ -12,6 +12,8 @@ func (p *Proxy) createSession(
 	ctx context.Context,
 	downstream *acceptedDownstream,
 	upstream *ws.Conn,
+	maxInputEvents uint64,
+	maxPublishedEvents uint64,
 ) (*session.Session, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -43,6 +45,8 @@ func (p *Proxy) createSession(
 		drainTimeout,
 		p.downstreamToUpstreamPipeline,
 		p.upstreamToDownstreamPipeline,
+		maxInputEvents,
+		maxPublishedEvents,
 	)
 	p.session = s
 

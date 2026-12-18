@@ -6,6 +6,7 @@ import (
 	"net"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	ws "github.com/coder/websocket"
@@ -28,9 +29,12 @@ type Session struct {
 	workers      sync.WaitGroup
 	drainTimeout time.Duration
 
-	closeOnce sync.Once
-	closeErr  error
-	done      chan struct{}
+	budget *EventBudget
+
+	closeOnce           sync.Once
+	closeErr            error
+	done                chan struct{}
+	completedForwarders atomic.Uint32
 
 	termination SessionTermination
 
@@ -50,7 +54,14 @@ func New(
 	drainTimeout time.Duration,
 	downstreamToUpstreamPipeline *engine.Pipeline,
 	upstreamToDownstreamPipeline *engine.Pipeline,
+	maxInputEvents uint64,
+	maxPublishedEvents uint64,
 ) *Session {
+
+	budget := NewEventBudget(
+		maxInputEvents,
+		maxPublishedEvents,
+	)
 	return &Session{
 		downstream: downstream.Conn,
 		upstream:   upstream.Conn,
@@ -65,6 +76,7 @@ func New(
 			upstream.Conn,
 			upstream.WriteTimeout,
 			downstreamToUpstreamPipeline,
+			budget,
 		),
 
 		upstreamToDownstream: newDirection(
@@ -73,10 +85,13 @@ func New(
 			downstream.Conn,
 			downstream.WriteTimeout,
 			upstreamToDownstreamPipeline,
+			budget,
 		),
 
 		done:         make(chan struct{}),
 		drainTimeout: drainTimeout,
+
+		budget: budget,
 	}
 }
 
@@ -149,6 +164,16 @@ func (s *Session) Run(parent context.Context) error {
 	ctx, cancel := context.WithCancelCause(parent)
 	defer cancel(nil)
 
+	s.budget.cancelSession = cancel
+
+	s.downstreamReader.DiscardIncomingAfter(
+		s.budget.inputCtx.Done(),
+	)
+
+	s.upstreamReader.DiscardIncomingAfter(
+		s.budget.inputCtx.Done(),
+	)
+
 	s.startWorkers(
 		ctx,
 		cancel,
@@ -193,16 +218,33 @@ func (s *Session) startForwarder(
 ) {
 	s.workers.Go(func() {
 		err := forward.run(ctx)
-		if ctx.Err() != nil && errors.Is(err, ctx.Err()) {
+
+		if err == nil &&
+			s.budget.inputCtx.Err() != nil {
+
+			if ctx.Err() != nil {
+				return
+			}
+
+			if s.completedForwarders.Add(1) == 2 {
+				cancel(errInputLimit)
+			}
+
 			return
 		}
-		// A write racing a close handshake can see a closed socket
-		// before its reader reports the peer's close code.
+
+		if ctx.Err() != nil &&
+			errors.Is(err, context.Cause(ctx)) {
+			return
+		}
+
 		var op *OperationError
-		if errors.As(err, &op) && op.Operation == OperationWrite &&
+		if errors.As(err, &op) &&
+			op.Operation == OperationWrite &&
 			errors.Is(op.Err, net.ErrClosed) {
 			return
 		}
+
 		cancel(err)
 	})
 }
