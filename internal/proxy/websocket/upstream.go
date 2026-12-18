@@ -68,7 +68,7 @@ func (p *Proxy) connectUpstream(
 		return nil, ErrProxyClosed
 	}
 
-	if err := context.Cause(ctx); err != nil {
+	if err := context.Cause(dialCtx); err != nil {
 		p.mu.Unlock()
 
 		_ = conn.CloseNow()
