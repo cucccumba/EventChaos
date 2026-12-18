@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 const validScenario = `
@@ -29,6 +30,44 @@ transforms:
 sink:
   type: stdout
 `
+
+func TestDecodeLimits(t *testing.T) {
+	for _, tc := range []struct {
+		name, yaml    string
+		duration      time.Duration
+		input, output uint64
+	}{
+		{name: "omitted"},
+		{name: "explicit zero", yaml: "limits:\n  max_duration: 0s\n  max_input_events: 0\n  max_published_events: 0\n"},
+		{
+			name:     "positive limits",
+			yaml:     "limits:\n  max_duration: 5m\n  max_input_events: 10000\n  max_published_events: 15000\n",
+			duration: 5 * time.Minute,
+			input:    10000,
+			output:   15000,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			sc, err := Decode(strings.NewReader(validScenario + tc.yaml))
+			if err != nil {
+				t.Fatal(err)
+			}
+			limits := sc.Limits
+			present := tc.yaml != ""
+			if (limits.MaxDuration != nil) != present || (limits.MaxInputEvents != nil) != present || (limits.MaxPublishedEvents != nil) != present {
+				t.Fatalf("unexpected limit presence: %+v", limits)
+			}
+			cfg, err := sc.Validate()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if cfg.MaxDuration != tc.duration || cfg.MaxInputEvents != tc.input || cfg.MaxPublishedEvents != tc.output {
+				t.Fatalf("validated limits = (%v, %d, %d), want (%v, %d, %d)",
+					cfg.MaxDuration, cfg.MaxInputEvents, cfg.MaxPublishedEvents, tc.duration, tc.input, tc.output)
+			}
+		})
+	}
+}
 
 func TestDecode(t *testing.T) {
 	sc, err := Decode(strings.NewReader(validScenario))

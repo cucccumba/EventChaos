@@ -38,13 +38,19 @@ func (s *Scenario) Validate() (*ValidatedScenario, error) {
 	}
 
 	result := &ValidatedScenario{
-		Version:            s.Version,
-		Name:               s.Name,
-		Description:        s.Description,
-		Seed:               seed,
-		MaxInputEvents:     s.MaxInputEvents,
-		MaxPublishedEvents: s.MaxPublishedEvents,
-		MaxDuration:        s.MaxDuration,
+		Version:     s.Version,
+		Name:        s.Name,
+		Description: s.Description,
+		Seed:        seed,
+	}
+	if s.Limits.MaxInputEvents != nil {
+		result.MaxInputEvents = *s.Limits.MaxInputEvents
+	}
+	if s.Limits.MaxPublishedEvents != nil {
+		result.MaxPublishedEvents = *s.Limits.MaxPublishedEvents
+	}
+	if s.Limits.MaxDuration != nil {
+		result.MaxDuration = *s.Limits.MaxDuration
 	}
 
 	if s.Proxy != nil {

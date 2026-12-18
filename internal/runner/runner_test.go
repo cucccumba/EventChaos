@@ -523,7 +523,8 @@ func TestRunLeavesExternalWriterOpen(t *testing.T) {
 
 func TestRunStreamingMaxDuration(t *testing.T) {
 	definition := testScenario(writeEvents(t, "{}\n"))
-	definition.MaxDuration = time.Second
+	maxDuration := time.Second
+	definition.Limits.MaxDuration = &maxDuration
 	definition.Transforms = []scenario.ComponentConfig{
 		{
 			Type: "sync_delay",
@@ -537,8 +538,8 @@ func TestRunStreamingMaxDuration(t *testing.T) {
 
 	synctest.Test(t, func(t *testing.T) {
 		result, err := Run(context.Background(), definition, io.Discard)
-		if !errors.Is(err, context.DeadlineExceeded) {
-			t.Fatalf("Run error = %v, want %v", err, context.DeadlineExceeded)
+		if err != nil {
+			t.Fatal(err)
 		}
 		if result.Mode != ModeStreaming {
 			t.Fatalf("mode = %q, want %q", result.Mode, ModeStreaming)
@@ -551,4 +552,27 @@ func TestRunStreamingMaxDuration(t *testing.T) {
 				result.Stats.InputEvents, result.Stats.PublishedEvents)
 		}
 	})
+}
+
+func TestRunStreamingMaxDurationWhileWaitingForSink(t *testing.T) {
+	definition := testScenario("unused.jsonl")
+	maxDuration := 100 * time.Millisecond
+	definition.Limits.MaxDuration = &maxDuration
+	definition.Sink = scenario.ComponentConfig{
+		Type: "websocket",
+		Params: map[string]any{
+			"listen_address": "127.0.0.1:0",
+			"accept_timeout": "0s",
+		},
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	result, err := Run(ctx, definition, io.Discard)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.Stats.TerminationReason != engine.MaxDuration || result.Stats.InputEvents != 0 {
+		t.Fatalf("unexpected stats while waiting for sink: %+v", result.Stats)
+	}
 }

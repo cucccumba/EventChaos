@@ -17,6 +17,21 @@ func executeStreaming(
 	output io.Writer,
 	result Result,
 ) (_ Result, err error) {
+	durationLimit := fmt.Errorf("scenario execution duration limit reached: %w", context.DeadlineExceeded)
+	if cfg.MaxDuration > 0 {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeoutCause(ctx, cfg.MaxDuration, durationLimit)
+		defer cancel()
+	}
+
+	finish := func(err error) (Result, error) {
+		if errors.Is(err, context.DeadlineExceeded) && context.Cause(ctx) == durationLimit {
+			result.Stats.TerminationReason = engine.MaxDuration
+			return result, nil
+		}
+		return result, err
+	}
+
 	transformers, err := factory.BuildTransformers(
 		cfg.Transforms,
 		cfg.Seed,
@@ -31,10 +46,10 @@ func executeStreaming(
 		output,
 	)
 	if err != nil {
-		return result, fmt.Errorf(
+		return finish(fmt.Errorf(
 			"build sink: %w",
 			err,
-		)
+		))
 	}
 
 	defer func() {
@@ -46,10 +61,10 @@ func executeStreaming(
 	}()
 
 	if err := waitForSink(ctx, sink); err != nil {
-		return result, fmt.Errorf(
+		return finish(fmt.Errorf(
 			"wait for sink readiness: %w",
 			err,
-		)
+		))
 	}
 
 	if reporter, ok := sink.(clientErrorReporter); ok {
@@ -73,10 +88,10 @@ func executeStreaming(
 		cfg.Source,
 	)
 	if err != nil {
-		return result, fmt.Errorf(
+		return finish(fmt.Errorf(
 			"build source: %w",
 			executionError(ctx, err),
-		)
+		))
 	}
 
 	defer func() {
@@ -97,22 +112,10 @@ func executeStreaming(
 		sink,
 	)
 
-	limits := engine.EventLimits{MaxInputEvents: cfg.MaxInputEvents, MaxPublishedEvents: cfg.MaxPublishedEvents}
-
-	var ErrExecutionTimeout = errors.New("scenario execution timeout")
-
-	runCtx := ctx
-	if cfg.MaxDuration > 0 {
-		var cancel context.CancelFunc
-
-		runCtx, cancel = context.WithTimeoutCause(ctx, cfg.MaxDuration, ErrExecutionTimeout)
-		defer cancel()
+	limits := engine.EventLimits{
+		MaxInputEvents:     cfg.MaxInputEvents,
+		MaxPublishedEvents: cfg.MaxPublishedEvents,
 	}
-	result.Stats, err = executor.RunWithLimits(runCtx, limits)
-
-	if errors.Is(context.Cause(runCtx), ErrExecutionTimeout) {
-		result.Stats.TerminationReason = engine.MaxDuration
-	}
-
-	return result, executionError(ctx, err)
+	result.Stats, err = executor.RunWithLimits(ctx, limits)
+	return finish(executionError(ctx, err))
 }
