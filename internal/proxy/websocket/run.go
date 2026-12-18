@@ -139,11 +139,8 @@ func (p *Proxy) Run(
 		}
 		return stats, readErr
 	}
-	if err != nil {
-		if runCtx.Err() != nil {
-			return stats, context.Cause(runCtx)
-		}
 
+	if err != nil {
 		return stats, err
 	}
 
