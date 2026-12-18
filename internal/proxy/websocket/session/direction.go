@@ -19,9 +19,12 @@ const (
 
 type direction struct {
 	name Direction
+	done chan struct{}
 
-	executor *engine.Engine
-	stats    engine.Stats
+	executor  *engine.Engine
+	source    *directionSource
+	discarded transport.BufferStats
+	stats     engine.Stats
 }
 
 func newDirection(
@@ -35,6 +38,7 @@ func newDirection(
 	source := newDirectionSource(reader, budget)
 
 	sink := newDirectionSink(
+		name,
 		destination,
 		writeTimeout,
 		budget,
@@ -47,8 +51,10 @@ func newDirection(
 	)
 
 	return &direction{
+		done:     make(chan struct{}),
 		name:     name,
 		executor: executor,
+		source:   source,
 	}
 }
 
@@ -56,6 +62,8 @@ func (d *direction) run(
 	ctx context.Context,
 ) error {
 	defer func() {
+		d.discarded = d.source.discarded
+		d.source = nil
 		d.executor = nil
 	}()
 

@@ -70,6 +70,7 @@ func TestDirectionSinkRequiresMessageType(
 	t *testing.T,
 ) {
 	sink := newDirectionSink(
+		DownstreamToUpstream,
 		nil,
 		time.Second,
 		NewEventBudget(0, 0),
@@ -91,6 +92,7 @@ func TestDirectionSinkRequiresMessageType(
 
 func TestDirectionSinkCancellation(t *testing.T) {
 	sink := newDirectionSink(
+		DownstreamToUpstream,
 		nil,
 		time.Second,
 		NewEventBudget(0, 0),

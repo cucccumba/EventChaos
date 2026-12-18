@@ -2,6 +2,8 @@ package session
 
 import (
 	"context"
+	"errors"
+	"net"
 	"time"
 
 	ws "github.com/coder/websocket"
@@ -12,6 +14,7 @@ import (
 )
 
 type directionSink struct {
+	direction    Direction
 	conn         *ws.Conn
 	writeTimeout time.Duration
 	budget       *EventBudget
@@ -20,11 +23,13 @@ type directionSink struct {
 var _ engine.Sink = (*directionSink)(nil)
 
 func newDirectionSink(
+	direction Direction,
 	conn *ws.Conn,
 	writeTimeout time.Duration,
 	budget *EventBudget,
 ) *directionSink {
 	return &directionSink{
+		direction:    direction,
 		conn:         conn,
 		writeTimeout: writeTimeout,
 		budget:       budget,
@@ -66,19 +71,20 @@ func (s *directionSink) Publish(
 		payload,
 	); err != nil {
 		if ctx.Err() != nil {
-			return ctx.Err()
+			s.budget.ReleasePublication(nil)
+			return context.Cause(ctx)
 		}
-
 		if writeCtx.Err() != nil {
 			err = writeCtx.Err()
 		}
 
-		s.budget.ReleasePublication(err)
-
-		return &OperationError{
-			Operation: OperationWrite,
-			Err:       err,
+		writeErr := &OperationError{Operation: OperationWrite, Err: err}
+		var cause error
+		if !errors.Is(err, net.ErrClosed) {
+			cause = &DirectionError{Direction: s.direction, Err: writeErr}
 		}
+		s.budget.ReleasePublication(cause)
+		return writeErr
 	}
 
 	s.budget.CommitPublication()

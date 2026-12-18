@@ -2,6 +2,7 @@ package session
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -12,6 +13,25 @@ import (
 	"github.com/cucccumba/eventchaos/internal/engine"
 	transport "github.com/cucccumba/eventchaos/internal/transport/websocket"
 )
+
+func TestNormalCloseAfterInputLimit(t *testing.T) {
+	s := &Session{budget: NewEventBudget(1, 0), drainTimeout: time.Second}
+	s.budget.TryAdmit()
+	ctx, cancel := context.WithCancelCause(t.Context())
+	defer cancel(nil)
+	reverseCtx, stopReverse := context.WithCancel(ctx)
+	defer stopReverse()
+	forward := newDirection(DownstreamToUpstream, nil, nil, time.Second, engine.NewPipeline(), s.budget)
+	reverse := newDirection(UpstreamToDownstream, nil, nil, time.Second, engine.NewPipeline(), s.budget)
+	s.startForwarder(ctx, forward, cancel)
+	closeErr := ws.CloseError{Code: ws.StatusNormalClosure}
+	s.finishRead(ctx, forward, closeErr, stopReverse, cancel)
+	s.startForwarder(reverseCtx, reverse, cancel)
+	s.workers.Wait()
+	if cause := context.Cause(ctx); !errors.Is(cause, closeErr) {
+		t.Fatalf("session cause = %v, want %v", cause, closeErr)
+	}
+}
 
 func TestResultCopiesTransformerStats(t *testing.T) {
 	makeDirection := func(count uint64) *direction {

@@ -48,6 +48,8 @@ func (r *Reader) DiscardBuffered() BufferStats {
 		Bytes:  r.discarded.Bytes + r.bytes,
 	}
 
+	r.discarded = BufferStats{}
+
 	clear(r.events)
 
 	r.events = nil
@@ -114,6 +116,9 @@ func (r *Reader) readMessages(conn *ws.Conn) error {
 }
 
 func (r *Reader) enqueue(ev event.Event) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
 	select {
 	case <-r.discardAfter:
 		r.discarded.Events++
@@ -123,8 +128,6 @@ func (r *Reader) enqueue(ev event.Event) bool {
 	default:
 	}
 
-	r.mu.Lock()
-	defer r.mu.Unlock()
 	size := int64(len(ev.Payload))
 	if len(r.events) >= r.limits.MaxEvents || size > r.limits.MaxBytes-r.bytes {
 		return false
