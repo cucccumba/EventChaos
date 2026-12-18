@@ -74,7 +74,7 @@ func (p *Proxy) connectUpstream(
 		return nil, ErrProxyClosed
 	}
 
-	if err := ctx.Err(); err != nil {
+	if err := context.Cause(ctx); err != nil {
 		p.mu.Unlock()
 
 		_ = conn.CloseNow()
