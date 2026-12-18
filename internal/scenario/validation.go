@@ -49,7 +49,7 @@ func (s *Scenario) Validate() (*ValidatedScenario, error) {
 				"max_input_events must be positive",
 			)
 		}
-		result.MaxInputEvents = *s.Limits.MaxInputEvents
+		result.MaxInputEvents = uint64(*s.Limits.MaxInputEvents)
 	}
 	if s.Limits.MaxPublishedEvents != nil {
 		if *s.Limits.MaxPublishedEvents <= 0 {
@@ -57,7 +57,7 @@ func (s *Scenario) Validate() (*ValidatedScenario, error) {
 				"max_published_events must be positive",
 			)
 		}
-		result.MaxPublishedEvents = *s.Limits.MaxPublishedEvents
+		result.MaxPublishedEvents = uint64(*s.Limits.MaxPublishedEvents)
 	}
 	if s.Limits.MaxDuration != nil {
 		if *s.Limits.MaxDuration <= 0 {

@@ -128,12 +128,12 @@ func (s *Source) reconnect(
 			return nil
 		}
 
-		if ctx.Err() != nil {
-			return context.Cause(ctx)
-		}
-
 		if !isRetryable(err) {
 			return err
+		}
+
+		if ctx.Err() != nil {
+			return context.Cause(ctx)
 		}
 
 		lastErr = err

@@ -68,6 +68,38 @@ func TestDecodeLimits(t *testing.T) {
 	}
 }
 
+func TestDecodeInvalidLimits(t *testing.T) {
+	for _, tc := range []struct {
+		field, value, want string
+		decodeError        bool
+	}{
+		{"max_duration", "0s", "max_duration must be positive", false},
+		{"max_duration", "-1s", "max_duration must be positive", false},
+		{"max_input_events", "0", "max_input_events must be positive", false},
+		{"max_published_events", "0", "max_published_events must be positive", false},
+		{"max_input_events", "-1", "cannot unmarshal", true},
+		{"max_published_events", "-1", "cannot unmarshal", true},
+		{"max_input_events", "18446744073709551616", "event count must be an unsigned integer", true},
+		{"max_published_events", "18446744073709551616", "event count must be an unsigned integer", true},
+		{"max_input_events", "10.5", "event count must be an unsigned integer", true},
+		{"max_published_events", "10.5", "event count must be an unsigned integer", true},
+	} {
+		t.Run(tc.field+"="+tc.value, func(t *testing.T) {
+			input := validScenario + "limits:\n  " + tc.field + ": " + tc.value + "\n"
+			sc, err := Decode(strings.NewReader(input))
+			if !tc.decodeError {
+				if err != nil {
+					t.Fatal(err)
+				}
+				_, err = sc.Validate()
+			}
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("got %v, want error containing %q", err, tc.want)
+			}
+		})
+	}
+}
+
 func TestDecode(t *testing.T) {
 	sc, err := Decode(strings.NewReader(validScenario))
 	if err != nil {

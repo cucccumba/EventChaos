@@ -1,6 +1,11 @@
 package scenario
 
-import "time"
+import (
+	"fmt"
+	"time"
+
+	"go.yaml.in/yaml/v3"
+)
 
 const CurrentVersion = 1
 
@@ -22,9 +27,18 @@ type ComponentConfig struct {
 }
 
 type LimitConfig struct {
-	MaxInputEvents     *uint64        `yaml:"max_input_events,omitempty"`
-	MaxPublishedEvents *uint64        `yaml:"max_published_events,omitempty"`
+	MaxInputEvents     *EventCount    `yaml:"max_input_events,omitempty"`
+	MaxPublishedEvents *EventCount    `yaml:"max_published_events,omitempty"`
 	MaxDuration        *time.Duration `yaml:"max_duration,omitempty"`
+}
+
+type EventCount uint64
+
+func (count *EventCount) UnmarshalYAML(node *yaml.Node) error {
+	if node.Kind != yaml.ScalarNode || node.ShortTag() != "!!int" {
+		return fmt.Errorf("line %d: event count must be an unsigned integer", node.Line)
+	}
+	return node.Decode((*uint64)(count))
 }
 
 type ValidatedScenario struct {
