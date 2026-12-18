@@ -53,8 +53,8 @@ func (e *Engine) RunWithLimits(
 	}()
 
 	emit := func(ev event.Event) error {
-		if err := ctx.Err(); err != nil {
-			return err
+		if ctx.Err() != nil {
+			return context.Cause(ctx)
 		}
 
 		if err := e.sink.Publish(ctx, ev); err != nil {
@@ -63,8 +63,8 @@ func (e *Engine) RunWithLimits(
 
 		stats.PublishedEvents++
 
-		if err := ctx.Err(); err != nil {
-			return err
+		if ctx.Err() != nil {
+			return context.Cause(ctx)
 		}
 		if stats.PublishedEvents == limits.MaxPublishedEvents {
 			return errPublishedLimit
@@ -73,8 +73,8 @@ func (e *Engine) RunWithLimits(
 	}
 
 	for {
-		if err := ctx.Err(); err != nil {
-			return stats, err
+		if ctx.Err() != nil {
+			return stats, context.Cause(ctx)
 		}
 
 		ev, err := e.source.Next(ctx)

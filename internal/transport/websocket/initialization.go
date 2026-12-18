@@ -2,6 +2,7 @@ package websocket
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 
@@ -119,6 +120,9 @@ func Initialize(
 			step.Message.Type,
 			step.Message.Payload,
 		); err != nil {
+			if ctxErr := ctx.Err(); ctxErr != nil && errors.Is(err, ctxErr) {
+				err = context.Cause(ctx)
+			}
 			return nil, fmt.Errorf(
 				"initialization step %d: send message: %w",
 				i, err,
@@ -161,14 +165,14 @@ func awaitResponse(
 	buffer *pendingBuffer,
 ) error {
 	for {
-		if err := ctx.Err(); err != nil {
-			return err
+		if ctx.Err() != nil {
+			return context.Cause(ctx)
 		}
 
 		messageType, payload, err := conn.Read(ctx)
 		if err != nil {
-			if ctx.Err() != nil {
-				return ctx.Err()
+			if ctxErr := ctx.Err(); ctxErr != nil && errors.Is(err, ctxErr) {
+				return context.Cause(ctx)
 			}
 
 			return fmt.Errorf("read response: %w", err)

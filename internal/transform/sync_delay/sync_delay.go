@@ -58,8 +58,8 @@ func (t *Transformer) Apply(
 	ctx context.Context,
 	e event.Event,
 ) ([]event.Event, error) {
-	if err := ctx.Err(); err != nil {
-		return nil, err
+	if ctx.Err() != nil {
+		return nil, context.Cause(ctx)
 	}
 
 	if t.rng.Float64() >= t.probability {
@@ -77,11 +77,11 @@ func (t *Transformer) Apply(
 
 	select {
 	case <-ctx.Done():
-		return nil, ctx.Err()
+		return nil, context.Cause(ctx)
 
 	case <-timer.C:
-		if err := ctx.Err(); err != nil {
-			return nil, err
+		if ctx.Err() != nil {
+			return nil, context.Cause(ctx)
 		}
 
 		t.delayedEvents++
@@ -93,7 +93,7 @@ func (t *Transformer) Apply(
 func (t *Transformer) Flush(
 	ctx context.Context,
 ) ([]event.Event, error) {
-	return nil, ctx.Err()
+	return nil, context.Cause(ctx)
 }
 
 func (t *Transformer) Metrics() metrics.TransformerMetrics {

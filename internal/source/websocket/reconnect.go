@@ -103,8 +103,8 @@ func (s *Source) reconnect(
 	lastErr := cause
 
 	for attempt := 0; ; attempt++ {
-		if err := ctx.Err(); err != nil {
-			return err
+		if ctx.Err() != nil {
+			return context.Cause(ctx)
 		}
 
 		if options.MaxAttempts > 0 &&
@@ -119,7 +119,7 @@ func (s *Source) reconnect(
 			ctx,
 			backoff.Next(),
 		); err != nil {
-			return err
+			return context.Cause(ctx)
 		}
 
 		err := s.connect(ctx)
@@ -129,7 +129,7 @@ func (s *Source) reconnect(
 		}
 
 		if ctx.Err() != nil {
-			return ctx.Err()
+			return context.Cause(ctx)
 		}
 
 		if !isRetryable(err) {

@@ -2,6 +2,7 @@ package websocket
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
 	"github.com/cucccumba/eventchaos/internal/engine"
@@ -15,8 +16,8 @@ func (s *Sink) Publish(
 	ctx context.Context,
 	ev event.Event,
 ) error {
-	if err := ctx.Err(); err != nil {
-		return err
+	if ctx.Err() != nil {
+		return context.Cause(ctx)
 	}
 
 	conn, err := s.activeConnection()
@@ -51,13 +52,12 @@ func (s *Sink) Publish(
 		messageType,
 		payload,
 	); err != nil {
+		if ctxErr := ctx.Err(); ctxErr != nil && errors.Is(err, ctxErr) {
+			err = context.Cause(ctx)
+		}
 		s.setClientError(err)
 
 		_ = conn.CloseNow()
-
-		if ctx.Err() != nil {
-			return ctx.Err()
-		}
 
 		return fmt.Errorf(
 			"publish websocket message: %w",

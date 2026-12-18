@@ -31,8 +31,8 @@ func New(reader io.Reader, maxEventSize int) *Source {
 func (s *Source) Next(
 	ctx context.Context,
 ) (event.Event, error) {
-	if err := ctx.Err(); err != nil {
-		return event.Event{}, err
+	if ctx.Err() != nil {
+		return event.Event{}, context.Cause(ctx)
 	}
 
 	if !s.scanner.Scan() {

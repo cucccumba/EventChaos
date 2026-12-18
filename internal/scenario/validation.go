@@ -44,12 +44,27 @@ func (s *Scenario) Validate() (*ValidatedScenario, error) {
 		Seed:        seed,
 	}
 	if s.Limits.MaxInputEvents != nil {
+		if *s.Limits.MaxInputEvents <= 0 {
+			return nil, errors.New(
+				"max_input_events must be positive",
+			)
+		}
 		result.MaxInputEvents = *s.Limits.MaxInputEvents
 	}
 	if s.Limits.MaxPublishedEvents != nil {
+		if *s.Limits.MaxPublishedEvents <= 0 {
+			return nil, errors.New(
+				"max_published_events must be positive",
+			)
+		}
 		result.MaxPublishedEvents = *s.Limits.MaxPublishedEvents
 	}
 	if s.Limits.MaxDuration != nil {
+		if *s.Limits.MaxDuration <= 0 {
+			return nil, errors.New(
+				"max_duration must be positive",
+			)
+		}
 		result.MaxDuration = *s.Limits.MaxDuration
 	}
 

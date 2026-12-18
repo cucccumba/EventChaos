@@ -236,6 +236,23 @@ func TestSinkPublishWriteTimeout(t *testing.T) {
 	}
 }
 
+func TestSinkPublishPreservesParentTimeoutCause(t *testing.T) {
+	ctx, sink, _ := newConnectedTestSink(t)
+	sink.options.WriteTimeout = time.Minute
+	writer, err := sink.conn.Writer(ctx, ws.MessageText)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer writer.Close()
+
+	cause := errors.New("parent deadline")
+	ctx, cancel := context.WithTimeoutCause(ctx, 20*time.Millisecond, cause)
+	defer cancel()
+	if err := sink.Publish(ctx, event.Event{Payload: []byte("blocked")}); !errors.Is(err, cause) {
+		t.Fatalf("Publish error = %v, want %v", err, cause)
+	}
+}
+
 func disconnectClient(t *testing.T, ctx context.Context, sink *Sink, conn *ws.Conn) {
 	t.Helper()
 	if err := conn.CloseNow(); err != nil {

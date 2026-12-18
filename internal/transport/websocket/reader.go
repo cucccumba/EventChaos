@@ -143,7 +143,7 @@ func (r *Reader) Next(ctx context.Context) (event.Event, error) {
 		}
 		select {
 		case <-ctx.Done():
-			return event.Event{}, ctx.Err()
+			return event.Event{}, context.Cause(ctx)
 		case <-r.ready:
 		}
 	}

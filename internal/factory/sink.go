@@ -15,8 +15,8 @@ func BuildSink(
 	cfg scenario.SinkConfig,
 	writer io.Writer,
 ) (engine.Sink, CleanupFunc, error) {
-	if err := ctx.Err(); err != nil {
-		return nil, nil, err
+	if ctx.Err() != nil {
+		return nil, nil, context.Cause(ctx)
 	}
 
 	switch c := cfg.(type) {

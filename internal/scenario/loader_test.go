@@ -38,7 +38,6 @@ func TestDecodeLimits(t *testing.T) {
 		input, output uint64
 	}{
 		{name: "omitted"},
-		{name: "explicit zero", yaml: "limits:\n  max_duration: 0s\n  max_input_events: 0\n  max_published_events: 0\n"},
 		{
 			name:     "positive limits",
 			yaml:     "limits:\n  max_duration: 5m\n  max_input_events: 10000\n  max_published_events: 15000\n",

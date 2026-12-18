@@ -15,8 +15,8 @@ func BuildSource(
 	ctx context.Context,
 	cfg scenario.SourceConfig,
 ) (engine.Source, CleanupFunc, error) {
-	if err := ctx.Err(); err != nil {
-		return nil, nil, err
+	if ctx.Err() != nil {
+		return nil, nil, context.Cause(ctx)
 	}
 
 	switch c := cfg.(type) {

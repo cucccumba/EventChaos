@@ -25,7 +25,7 @@ func executeStreaming(
 	}
 
 	finish := func(err error) (Result, error) {
-		if errors.Is(err, context.DeadlineExceeded) && context.Cause(ctx) == durationLimit {
+		if errors.Is(err, durationLimit) {
 			result.Stats.TerminationReason = engine.MaxDuration
 			return result, nil
 		}
@@ -90,7 +90,7 @@ func executeStreaming(
 	if err != nil {
 		return finish(fmt.Errorf(
 			"build source: %w",
-			executionError(ctx, err),
+			err,
 		))
 	}
 
@@ -117,5 +117,5 @@ func executeStreaming(
 		MaxPublishedEvents: cfg.MaxPublishedEvents,
 	}
 	result.Stats, err = executor.RunWithLimits(ctx, limits)
-	return finish(executionError(ctx, err))
+	return finish(err)
 }

@@ -360,6 +360,12 @@ type failingWriter struct {
 	err error
 }
 
+type writerFunc func([]byte) (int, error)
+
+func (write writerFunc) Write(p []byte) (int, error) {
+	return write(p)
+}
+
 func (w failingWriter) Write(
 	_ []byte,
 ) (int, error) {
@@ -575,4 +581,29 @@ func TestRunStreamingMaxDurationWhileWaitingForSink(t *testing.T) {
 	if result.Stats.TerminationReason != engine.MaxDuration || result.Stats.InputEvents != 0 {
 		t.Fatalf("unexpected stats while waiting for sink: %+v", result.Stats)
 	}
+}
+
+func TestRunStreamingPreservesEarlierWriteTimeout(t *testing.T) {
+	definition := testScenario(writeEvents(t, "{}\n"))
+	maxDuration := 2 * time.Second
+	definition.Limits.MaxDuration = &maxDuration
+
+	synctest.Test(t, func(t *testing.T) {
+		writeTimeout := fmt.Errorf("write timeout: %w", context.DeadlineExceeded)
+		output := writerFunc(func([]byte) (int, error) {
+			ctx, cancel := context.WithTimeoutCause(t.Context(), time.Second, writeTimeout)
+			defer cancel()
+			<-ctx.Done()
+			// Delay the error's return until after the scenario deadline.
+			time.Sleep(maxDuration)
+			return 0, context.Cause(ctx)
+		})
+		result, err := Run(t.Context(), definition, output)
+		if !errors.Is(err, writeTimeout) {
+			t.Fatalf("Run error = %v, want the original write timeout", err)
+		}
+		if result.Stats.TerminationReason == engine.MaxDuration {
+			t.Fatalf("write timeout classified as %q", engine.MaxDuration)
+		}
+	})
 }
