@@ -30,9 +30,24 @@ func New(
 func (e *Engine) Run(
 	ctx context.Context,
 ) (stats Stats, err error) {
+	return e.RunWithLimits(ctx, EventLimits{})
+}
+
+func (e *Engine) RunWithLimits(
+	ctx context.Context,
+	limits EventLimits,
+) (stats Stats, err error) {
 	started := time.Now()
+	reason := SourceExhausted
 
 	defer func() {
+		if err == errPublishedLimit {
+			err = nil
+			reason = MaxPublishedEvents
+		}
+		if err == nil {
+			stats.TerminationReason = reason
+		}
 		stats.Duration = time.Since(started)
 		stats.Transformers = e.pipeline.Stats()
 	}()
@@ -47,6 +62,13 @@ func (e *Engine) Run(
 		}
 
 		stats.PublishedEvents++
+
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if stats.PublishedEvents == limits.MaxPublishedEvents {
+			return errPublishedLimit
+		}
 		return nil
 	}
 
@@ -71,6 +93,11 @@ func (e *Engine) Run(
 			ctx, ev, emit,
 		); err != nil {
 			return stats, err
+		}
+
+		if stats.InputEvents == limits.MaxInputEvents {
+			reason = MaxInputEvents
+			break
 		}
 	}
 

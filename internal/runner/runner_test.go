@@ -10,7 +10,10 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"testing/synctest"
+	"time"
 
+	"github.com/cucccumba/eventchaos/internal/engine"
 	"github.com/cucccumba/eventchaos/internal/scenario"
 )
 
@@ -516,4 +519,36 @@ func TestRunLeavesExternalWriterOpen(t *testing.T) {
 	if _, err := output.WriteString("after run\n"); err != nil {
 		t.Fatalf("write after Run: %v", err)
 	}
+}
+
+func TestRunStreamingMaxDuration(t *testing.T) {
+	definition := testScenario(writeEvents(t, "{}\n"))
+	definition.MaxDuration = time.Second
+	definition.Transforms = []scenario.ComponentConfig{
+		{
+			Type: "sync_delay",
+			Params: map[string]any{
+				"probability": 1,
+				"min_delay":   "2s",
+				"max_delay":   "2s",
+			},
+		},
+	}
+
+	synctest.Test(t, func(t *testing.T) {
+		result, err := Run(context.Background(), definition, io.Discard)
+		if !errors.Is(err, context.DeadlineExceeded) {
+			t.Fatalf("Run error = %v, want %v", err, context.DeadlineExceeded)
+		}
+		if result.Mode != ModeStreaming {
+			t.Fatalf("mode = %q, want %q", result.Mode, ModeStreaming)
+		}
+		if result.Stats.TerminationReason != engine.MaxDuration {
+			t.Fatalf("termination reason = %q, want %q", result.Stats.TerminationReason, engine.MaxDuration)
+		}
+		if result.Stats.InputEvents != 1 || result.Stats.PublishedEvents != 0 {
+			t.Fatalf("processed %d input events and published %d, want 1 input and 0 published",
+				result.Stats.InputEvents, result.Stats.PublishedEvents)
+		}
+	})
 }

@@ -38,10 +38,13 @@ func (s *Scenario) Validate() (*ValidatedScenario, error) {
 	}
 
 	result := &ValidatedScenario{
-		Version:     s.Version,
-		Name:        s.Name,
-		Description: s.Description,
-		Seed:        seed,
+		Version:            s.Version,
+		Name:               s.Name,
+		Description:        s.Description,
+		Seed:               seed,
+		MaxInputEvents:     s.MaxInputEvents,
+		MaxPublishedEvents: s.MaxPublishedEvents,
+		MaxDuration:        s.MaxDuration,
 	}
 
 	if s.Proxy != nil {

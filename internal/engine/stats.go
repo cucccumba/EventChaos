@@ -7,10 +7,11 @@ import (
 )
 
 type Stats struct {
-	InputEvents     uint64
-	PublishedEvents uint64
-	Duration        time.Duration
-	Transformers    []TransformerStats
+	InputEvents       uint64
+	PublishedEvents   uint64
+	Duration          time.Duration
+	Transformers      []TransformerStats
+	TerminationReason TerminationReason
 }
 
 type TransformerStats struct {

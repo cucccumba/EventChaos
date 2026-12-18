@@ -2,6 +2,7 @@ package runner
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 
@@ -96,7 +97,22 @@ func executeStreaming(
 		sink,
 	)
 
-	result.Stats, err = executor.Run(ctx)
+	limits := engine.EventLimits{MaxInputEvents: cfg.MaxInputEvents, MaxPublishedEvents: cfg.MaxPublishedEvents}
+
+	var ErrExecutionTimeout = errors.New("scenario execution timeout")
+
+	runCtx := ctx
+	if cfg.MaxDuration > 0 {
+		var cancel context.CancelFunc
+
+		runCtx, cancel = context.WithTimeoutCause(ctx, cfg.MaxDuration, ErrExecutionTimeout)
+		defer cancel()
+	}
+	result.Stats, err = executor.RunWithLimits(runCtx, limits)
+
+	if errors.Is(context.Cause(runCtx), ErrExecutionTimeout) {
+		result.Stats.TerminationReason = engine.MaxDuration
+	}
 
 	return result, executionError(ctx, err)
 }
