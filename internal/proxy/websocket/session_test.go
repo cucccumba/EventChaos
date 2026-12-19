@@ -82,7 +82,7 @@ func newActiveProxyWithOptions(
 	done := make(chan error, 1)
 
 	go func() {
-		_, err := proxy.Run(ctx)
+		_, err := proxy.Run(ctx, 0, 0)
 
 		done <- err
 	}()
@@ -156,7 +156,7 @@ func TestProxyBidirectionalForwarding(t *testing.T) {
 	done := make(chan error, 1)
 
 	go func() {
-		_, err := proxy.Run(ctx)
+		_, err := proxy.Run(ctx, 0, 0)
 
 		done <- err
 	}()

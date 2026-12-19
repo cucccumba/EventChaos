@@ -1,0 +1,26 @@
+version: 1
+name: bounded-websocket-stream
+description: Run a bounded chaos experiment against a live event stream
+seed: 42
+
+limits:
+  max_duration: 30s
+  max_input_events: 1000
+  max_published_events: 1500
+
+source:
+  type: websocket
+  url: "${WS_URL}"
+
+transforms:
+  - type: duplicate
+    probability: 0.2
+
+  - type: drop
+    probability: 0.05
+
+  - type: reorder
+    window: 5
+
+sink:
+  type: stdout

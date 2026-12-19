@@ -42,6 +42,9 @@ Test how your application behaves when events are duplicated, lost, reordered, o
   application protocols across proxied connections.
 - **Directional execution reports** — inspect independent
   transformer metrics, connection lifecycle, and termination reasons.
+- **Scenario execution limits** — bound streaming and
+  bidirectional proxy experiments by duration, input events,
+  or successfully published events.
 
 ## How it works
 

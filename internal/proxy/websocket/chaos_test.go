@@ -27,6 +27,12 @@ func newChaosProxy(
 ) (*ws.Conn, *ws.Conn, <-chan proxyRunResult) {
 	t.Helper()
 
+	return newLimitedChaosProxy(t, ctx, modify, 0, 0)
+}
+
+func newLimitedChaosProxy(t *testing.T, ctx context.Context, modify func(*Options), maxInput, maxPublished uint64) (*ws.Conn, *ws.Conn, <-chan proxyRunResult) {
+	t.Helper()
+
 	upstreamURL, accepted := newTestUpstream(t)
 
 	options := validOptions()
@@ -48,7 +54,11 @@ func newChaosProxy(
 		_ = proxy.Close()
 	})
 
-	done := runProxyAsync(ctx, proxy)
+	done := make(chan proxyRunResult, 1)
+	go func() {
+		stats, err := proxy.Run(ctx, maxInput, maxPublished)
+		done <- proxyRunResult{stats: stats, err: err}
+	}()
 
 	client, _, err := ws.Dial(
 		ctx,
@@ -306,6 +316,61 @@ func TestProxyDirectionalDrop(t *testing.T) {
 		t,
 		stats.UpstreamToDownstream.Stats,
 		1,
+	)
+}
+
+func TestProxyInputLimitWithDroppedEvents(t *testing.T) {
+	ctx := limitTestContext(t)
+
+	client, _, done := newLimitedChaosProxy(
+		t,
+		ctx,
+		func(o *Options) {
+			o.DownstreamToUpstream.TransformerFactory =
+				func(seed int64) ([]engine.Transformer, error) {
+					tr, err := drop.New(1, seed)
+					if err != nil {
+						return nil, err
+					}
+
+					return []engine.Transformer{tr}, nil
+				}
+		},
+		1,
+		0,
+	)
+
+	writeMessage(
+		t, ctx, client,
+		ws.MessageText,
+		[]byte("drop-me"),
+	)
+
+	stats := awaitLimit(t, ctx, done, TerminationMaxInputEvents)
+
+	downstream := stats.DownstreamToUpstream.Stats
+
+	if downstream.InputEvents != 1 ||
+		downstream.PublishedEvents != 0 {
+		t.Fatalf("unexpected stats: %+v", downstream)
+	}
+
+	if len(downstream.Transformers) != 1 {
+		t.Fatal("expected one transformer")
+	}
+
+	tr := downstream.Transformers[0]
+
+	if tr.RemovedEvents != 1 ||
+		tr.OutputEvents != 0 ||
+		tr.ApplyErrors != 0 {
+		t.Fatalf("unexpected drop stats: %+v", tr)
+	}
+
+	assertEngineStats(
+		t,
+		stats.UpstreamToDownstream.Stats,
+		0,
 	)
 }
 

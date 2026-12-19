@@ -2,36 +2,60 @@ package session
 
 import (
 	"context"
+	"errors"
+	"io"
 
 	"github.com/cucccumba/eventchaos/internal/engine"
 	"github.com/cucccumba/eventchaos/internal/event"
+	transport "github.com/cucccumba/eventchaos/internal/transport/websocket"
 )
 
 type directionSource struct {
-	reader engine.Source
+	reader    engine.Source
+	budget    *EventBudget
+	discarded transport.BufferStats
 }
 
 var _ engine.Source = (*directionSource)(nil)
 
 func newDirectionSource(
 	reader engine.Source,
+	budget *EventBudget,
 ) *directionSource {
 	return &directionSource{
 		reader: reader,
+		budget: budget,
 	}
 }
 
 func (s *directionSource) Next(
 	ctx context.Context,
 ) (event.Event, error) {
-	if err := ctx.Err(); err != nil {
-		return event.Event{}, err
+	if ctx.Err() != nil {
+		return event.Event{}, context.Cause(ctx)
 	}
 
-	ev, err := s.reader.Next(ctx)
+	if s.budget.inputCtx.Err() != nil {
+		return event.Event{}, io.EOF
+	}
+
+	readCtx, cancel := context.WithCancelCause(ctx)
+	defer cancel(nil)
+
+	stop := context.AfterFunc(s.budget.inputCtx, func() {
+		cancel(errInputLimit)
+	})
+	defer stop()
+
+	ev, err := s.reader.Next(readCtx)
 	if err != nil {
-		if ctx.Err() != nil {
-			return event.Event{}, ctx.Err()
+		if errors.Is(err, errInputLimit) {
+			return event.Event{}, io.EOF
+		}
+
+		if ctx.Err() != nil &&
+			errors.Is(err, context.Cause(ctx)) {
+			return event.Event{}, err
 		}
 
 		return event.Event{}, &OperationError{
@@ -40,5 +64,18 @@ func (s *directionSource) Next(
 		}
 	}
 
+	if ctx.Err() != nil {
+		s.discarded.Events++
+		s.discarded.Bytes += int64(len(ev.Payload))
+
+		return event.Event{}, context.Cause(ctx)
+	}
+
+	if !s.budget.TryAdmit() {
+		s.discarded.Events++
+		s.discarded.Bytes += int64(len(ev.Payload))
+
+		return event.Event{}, io.EOF
+	}
 	return ev, nil
 }

@@ -40,8 +40,8 @@ func (p *Pipeline) processFrom(
 	e event.Event,
 	emit func(event.Event) error,
 ) error {
-	if err := ctx.Err(); err != nil {
-		return err
+	if ctx.Err() != nil {
+		return context.Cause(ctx)
 	}
 
 	if index == len(p.transformers) {
@@ -83,8 +83,8 @@ func (p *Pipeline) Flush(
 	emit func(event.Event) error,
 ) error {
 	for index, transformer := range p.transformers {
-		if err := ctx.Err(); err != nil {
-			return err
+		if ctx.Err() != nil {
+			return context.Cause(ctx)
 		}
 
 		events, err := transformer.Flush(ctx)

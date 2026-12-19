@@ -24,7 +24,7 @@ func TestProxyRejectsConcurrentRun(t *testing.T) {
 	proxy, client, peer, done :=
 		newActiveProxy(t, ctx)
 
-	_, err := proxy.Run(ctx)
+	_, err := proxy.Run(ctx, 0, 0)
 
 	if !errors.Is(err, ErrProxyAlreadyStarted) {
 		t.Fatalf(

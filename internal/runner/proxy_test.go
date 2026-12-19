@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/cucccumba/eventchaos/internal/engine"
 	wsproxy "github.com/cucccumba/eventchaos/internal/proxy/websocket"
 	"github.com/cucccumba/eventchaos/internal/scenario"
 )
@@ -284,5 +285,24 @@ func TestRunProxyBuildFailure(t *testing.T) {
 
 	if callbackCalled {
 		t.Fatal("callback invoked after build failure")
+	}
+}
+
+func TestProxyDurationLimit(t *testing.T) {
+	for _, duration := range []time.Duration{time.Nanosecond, 50 * time.Millisecond} {
+		definition := testProxyScenario()
+		definition.Limits.MaxDuration = &duration
+		result, err := Run(t.Context(), definition, io.Discard)
+		if err != nil || result.Stats.TerminationReason != engine.MaxDuration {
+			t.Fatalf("duration %v: reason = %v, err = %v", duration, result.Stats.TerminationReason, err)
+		}
+	}
+}
+
+func TestProxyDurationLimitWithCleanupFailure(t *testing.T) {
+	limit := errors.New("duration limit")
+	err := errors.Join(limit, errors.New("close failed"))
+	if onlyProxyDurationLimit(err, limit) {
+		t.Fatal("cleanup failure suppressed")
 	}
 }

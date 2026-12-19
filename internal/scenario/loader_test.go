@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 const validScenario = `
@@ -29,6 +30,75 @@ transforms:
 sink:
   type: stdout
 `
+
+func TestDecodeLimits(t *testing.T) {
+	for _, tc := range []struct {
+		name, yaml    string
+		duration      time.Duration
+		input, output uint64
+	}{
+		{name: "omitted"},
+		{
+			name:     "positive limits",
+			yaml:     "limits:\n  max_duration: 5m\n  max_input_events: 10000\n  max_published_events: 15000\n",
+			duration: 5 * time.Minute,
+			input:    10000,
+			output:   15000,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			sc, err := Decode(strings.NewReader(validScenario + tc.yaml))
+			if err != nil {
+				t.Fatal(err)
+			}
+			limits := sc.Limits
+			present := tc.yaml != ""
+			if (limits.MaxDuration != nil) != present || (limits.MaxInputEvents != nil) != present || (limits.MaxPublishedEvents != nil) != present {
+				t.Fatalf("unexpected limit presence: %+v", limits)
+			}
+			cfg, err := sc.Validate()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if cfg.MaxDuration != tc.duration || cfg.MaxInputEvents != tc.input || cfg.MaxPublishedEvents != tc.output {
+				t.Fatalf("validated limits = (%v, %d, %d), want (%v, %d, %d)",
+					cfg.MaxDuration, cfg.MaxInputEvents, cfg.MaxPublishedEvents, tc.duration, tc.input, tc.output)
+			}
+		})
+	}
+}
+
+func TestDecodeInvalidLimits(t *testing.T) {
+	for _, tc := range []struct {
+		field, value, want string
+		decodeError        bool
+	}{
+		{"max_duration", "0s", "max_duration must be positive", false},
+		{"max_duration", "-1s", "max_duration must be positive", false},
+		{"max_input_events", "0", "max_input_events must be positive", false},
+		{"max_published_events", "0", "max_published_events must be positive", false},
+		{"max_input_events", "-1", "cannot unmarshal", true},
+		{"max_published_events", "-1", "cannot unmarshal", true},
+		{"max_input_events", "18446744073709551616", "event count must be an unsigned integer", true},
+		{"max_published_events", "18446744073709551616", "event count must be an unsigned integer", true},
+		{"max_input_events", "10.5", "event count must be an unsigned integer", true},
+		{"max_published_events", "10.5", "event count must be an unsigned integer", true},
+	} {
+		t.Run(tc.field+"="+tc.value, func(t *testing.T) {
+			input := validScenario + "limits:\n  " + tc.field + ": " + tc.value + "\n"
+			sc, err := Decode(strings.NewReader(input))
+			if !tc.decodeError {
+				if err != nil {
+					t.Fatal(err)
+				}
+				_, err = sc.Validate()
+			}
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("got %v, want error containing %q", err, tc.want)
+			}
+		})
+	}
+}
 
 func TestDecode(t *testing.T) {
 	sc, err := Decode(strings.NewReader(validScenario))

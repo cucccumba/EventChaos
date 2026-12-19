@@ -2,6 +2,7 @@ package websocket
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 
@@ -42,6 +43,11 @@ func (p *Proxy) connectUpstream(
 		},
 	)
 	if err != nil {
+		if ctxErr := dialCtx.Err(); ctxErr != nil &&
+			errors.Is(err, ctxErr) {
+			err = context.Cause(dialCtx)
+		}
+
 		return nil, fmt.Errorf(
 			"connect upstream: %w",
 			err,
@@ -68,7 +74,7 @@ func (p *Proxy) connectUpstream(
 		return nil, ErrProxyClosed
 	}
 
-	if err := ctx.Err(); err != nil {
+	if err := context.Cause(ctx); err != nil {
 		p.mu.Unlock()
 
 		_ = conn.CloseNow()

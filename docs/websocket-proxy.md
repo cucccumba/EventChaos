@@ -347,6 +347,50 @@ Messages received while the upstream connection is being established may be queu
 
 If the downstream connection closes during upstream establishment, the pending upstream dial is canceled.
 
+## Execution Limits
+
+Proxy scenarios support the same top-level execution limits
+as streaming scenarios.
+
+```yaml
+limits:
+  max_duration: 2m
+  max_input_events: 1000
+  max_published_events: 1500
+```
+
+All event-count limits apply to the entire proxy execution,
+not individually to each direction.
+
+Both forwarding pipelines share the same input and publication
+budgets while maintaining independent transformer state,
+seeds, and execution metrics.
+
+Publication slots are reserved before network writes to
+prevent concurrent directions from exceeding the configured
+publication limit.
+
+When the input limit is reached, both directions stop
+admitting new events. Previously admitted events are processed,
+and both active pipelines are flushed while their transports
+remain available.
+
+When the publication or duration limit is reached, further
+processing is interrupted without flushing pending output.
+
+The duration limit includes waiting for a downstream client,
+establishing the upstream connection, and forwarding messages.
+
+Transport-specific timeouts remain active independently of
+the scenario duration limit.
+
+Network scheduling determines which direction receives the
+remaining event budget. Directional event counts are therefore
+not guaranteed to be reproducible across executions.
+
+See [Declarative Scenarios](scenarios.md#execution-limits)
+for configuration details.
+
 ## Shutdown Behavior
 
 When a peer sends normal closure code `1000`, the proxy attempts to finish processing messages received from that peer within the configured drain timeout.
@@ -357,7 +401,7 @@ Cancellation, transport failures, transformer errors, and explicit proxy closure
 
 The proxy attempts to preserve supported WebSocket close codes when closing the opposite connection. Close reason text is not forwarded.
 
-An incomplete reorder window is not automatically flushed when the proxy session terminates, including normal closure.
+An incomplete reorder window is not automatically flushed on normal peer closure. Reaching the scenario input event limit initiates pipeline flushing while the transport remains available.
 
 ## Reproducibility
 
@@ -404,6 +448,7 @@ Ready-to-use examples are available in `examples/scenarios/websocket/`:
 | `proxy-chaos.yaml` | Independent request and response chaos. |
 | `proxy-authenticated.yaml` | Explicit authentication header forwarding. |
 | `proxy-secure.yaml` | Independent upstream and downstream mutual TLS. |
+| `proxy-bounded.yaml` | Bidirectional chaos with shared execution limits. |
 
 ## Current Limitations
 
@@ -413,8 +458,7 @@ Ready-to-use examples are available in `examples/scenarios/websocket/`:
 - No application protocol translation.
 - No dynamic credential refresh.
 - No raw WebSocket frame or TCP packet manipulation.
-- No automatic flushing of incomplete reorder windows on shutdown.
-- No configurable total session duration or event-count execution limits.
+- No automatic flushing of incomplete reorder windows on normal peer closure.
 - No concurrent multi-client proxy sessions.
 
 The proxy is intended for controlled testing environments, not as a general-purpose production reverse proxy.

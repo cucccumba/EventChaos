@@ -125,3 +125,54 @@ func TestEngineStatistics(t *testing.T) {
 		t.Errorf("transformer stats %+v, want %+v", stats.Transformers, want)
 	}
 }
+
+func TestEngineEventLimits(t *testing.T) {
+	writeFailure := errors.New("write failed")
+	for _, tc := range []struct {
+		name                             string
+		limits                           EventLimits
+		buffer                           bool
+		writeErr                         error
+		wantReads, wantWrites, wantFlush int
+		wantReason                       TerminationReason
+	}{
+		{"unlimited EOF", EventLimits{}, true, nil, 3, 2, 1, SourceExhausted},
+		{"input closes before next read", EventLimits{MaxInputEvents: 2}, true, nil, 2, 2, 1, MaxInputEvents},
+		{"output during duplicate", EventLimits{MaxPublishedEvents: 1}, false, nil, 1, 1, 0, MaxPublishedEvents},
+		{"output during input flush", EventLimits{2, 1}, true, nil, 2, 1, 1, MaxPublishedEvents},
+		{"failed input flush", EventLimits{2, 1}, true, writeFailure, 2, 0, 1, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			source := &engineTestSource{ids: []string{"a", "b"}, end: io.EOF}
+			var pending []event.Event
+			flushes, writes := 0, 0
+			stage := pipelineTestStage{
+				apply: func(e event.Event) ([]event.Event, error) {
+					if tc.buffer {
+						pending = append(pending, e)
+						return nil, nil
+					}
+					return []event.Event{e, e}, nil
+				},
+				flush: func() ([]event.Event, error) {
+					flushes++
+					return pending, nil
+				},
+			}
+			sink := engineTestSink(func(event.Event) error {
+				if tc.writeErr == nil {
+					writes++
+				}
+				return tc.writeErr
+			})
+			stats, err := New(source, NewPipeline(stage), sink).RunWithLimits(t.Context(), tc.limits)
+			if !errors.Is(err, tc.writeErr) || stats.TerminationReason != tc.wantReason {
+				t.Fatalf("reason %q, error %v", stats.TerminationReason, err)
+			}
+			if source.reads != tc.wantReads || writes != tc.wantWrites || flushes != tc.wantFlush ||
+				stats.InputEvents != uint64(min(source.reads, len(source.ids))) || stats.PublishedEvents != uint64(writes) {
+				t.Fatalf("reads %d, writes %d, flushes %d, stats %+v", source.reads, writes, flushes, stats)
+			}
+		})
+	}
+}

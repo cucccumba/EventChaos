@@ -9,6 +9,7 @@ import (
 
 	"github.com/cucccumba/eventchaos/internal/engine"
 	"github.com/cucccumba/eventchaos/internal/metrics"
+	wsproxy "github.com/cucccumba/eventchaos/internal/proxy/websocket"
 	"github.com/cucccumba/eventchaos/internal/runner"
 )
 
@@ -103,6 +104,7 @@ func TestBuildStatuses(t *testing.T) {
 
 		wantStatus Status
 		wantCode   string
+		wantReason string
 	}{
 		{
 			name:       "success",
@@ -113,18 +115,21 @@ func TestBuildStatuses(t *testing.T) {
 			err:        errors.New("execution failed"),
 			wantStatus: StatusFailed,
 			wantCode:   "execution_failed",
+			wantReason: "error",
 		},
 		{
 			name:       "canceled",
 			err:        context.Canceled,
 			wantStatus: StatusCanceled,
 			wantCode:   "context_canceled",
+			wantReason: "canceled",
 		},
 		{
 			name:       "timeout",
 			err:        context.DeadlineExceeded,
 			wantStatus: StatusTimeout,
 			wantCode:   "deadline_exceeded",
+			wantReason: "timeout",
 		},
 		{
 			name: "wrapped cancellation",
@@ -134,6 +139,7 @@ func TestBuildStatuses(t *testing.T) {
 			),
 			wantStatus: StatusCanceled,
 			wantCode:   "context_canceled",
+			wantReason: "canceled",
 		},
 	}
 
@@ -166,6 +172,11 @@ func TestBuildStatuses(t *testing.T) {
 				report.Error.Code != tt.wantCode {
 				t.Fatal("unexpected error code")
 			}
+
+			if report.Error == nil ||
+				report.TerminationReason != tt.wantReason {
+				t.Fatal("unexpected reason")
+			}
 		})
 	}
 }
@@ -190,5 +201,140 @@ func TestBuildUnknownScenario(t *testing.T) {
 
 	if report.Stats.Transformers == nil {
 		t.Fatal("expected initialized transformer slice")
+	}
+}
+
+func TestBuildStreamingTerminationReason(t *testing.T) {
+	reasons := []engine.TerminationReason{
+		engine.SourceExhausted,
+		engine.MaxInputEvents,
+		engine.MaxPublishedEvents,
+		engine.MaxDuration,
+	}
+
+	for _, reason := range reasons {
+		t.Run(string(reason), func(t *testing.T) {
+			result := runner.Result{
+				Mode: runner.ModeStreaming,
+				Stats: engine.Stats{
+					TerminationReason: reason,
+				},
+			}
+
+			now := time.Now()
+			report := Build(result, nil, now, now)
+
+			if report.Status != StatusSuccess {
+				t.Fatal("expected successful execution")
+			}
+
+			if report.TerminationReason != string(reason) {
+				t.Fatalf(
+					"unexpected termination reason: %s",
+					report.TerminationReason,
+				)
+			}
+
+			if report.Error != nil {
+				t.Fatal("unexpected execution error")
+			}
+		})
+	}
+}
+
+func TestBuildProxyTerminationReason(t *testing.T) {
+	tests := []struct {
+		reason wsproxy.TerminationReason
+		want   string
+	}{
+		{wsproxy.TerminationNormalClose, "peer_closed"},
+		{wsproxy.TerminationMaxInputEvents, "max_input_events"},
+		{wsproxy.TerminationMaxPublishedEvents, "max_published_events"},
+	}
+
+	for _, tt := range tests {
+		t.Run(string(tt.reason), func(t *testing.T) {
+			result := runner.Result{
+				Mode: runner.ModeProxy,
+				ProxyStats: &wsproxy.ProxyStats{
+					Termination: wsproxy.SessionTermination{
+						Reason: tt.reason,
+					},
+				},
+			}
+
+			now := time.Now()
+			report := Build(result, nil, now, now)
+
+			if report.Status != StatusSuccess {
+				t.Fatal("expected successful execution")
+			}
+
+			if report.TerminationReason != tt.want {
+				t.Fatalf("termination reason = %q, want %q", report.TerminationReason, tt.want)
+			}
+
+			if report.Error != nil {
+				t.Fatal("unexpected execution error")
+			}
+
+			if report.ProxyStats == nil ||
+				report.ProxyStats.Termination.Reason != string(tt.reason) {
+				t.Fatal("unexpected proxy termination reason")
+			}
+		})
+	}
+}
+
+func TestBuildProxyDurationLimit(t *testing.T) {
+	tests := []struct {
+		name       string
+		proxyStats *wsproxy.ProxyStats
+	}{
+		{name: "before proxy stats"},
+		{
+			name: "during proxy session",
+			proxyStats: &wsproxy.ProxyStats{
+				Termination: wsproxy.SessionTermination{Reason: wsproxy.TerminationNormalClose},
+			},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			result := runner.Result{
+				Mode:       runner.ModeProxy,
+				Stats:      engine.Stats{TerminationReason: engine.MaxDuration},
+				ProxyStats: tt.proxyStats,
+			}
+			now := time.Now()
+			report := Build(result, nil, now, now)
+
+			if report.Status != StatusSuccess {
+				t.Errorf("status = %q, want %q", report.Status, StatusSuccess)
+			}
+			if report.TerminationReason != "max_duration" {
+				t.Errorf("termination reason = %q, want max_duration", report.TerminationReason)
+			}
+			if report.Error != nil {
+				t.Errorf("unexpected report error: %v", report.Error)
+			}
+		})
+	}
+}
+
+func TestBuildTerminationReasonErrorPriority(t *testing.T) {
+	result := runner.Result{
+		Mode:  runner.ModeStreaming,
+		Stats: engine.Stats{TerminationReason: engine.MaxInputEvents},
+	}
+	now := time.Now()
+	report := Build(result, errors.New("execution failed"), now, now)
+
+	if report.Status != StatusFailed {
+		t.Errorf("status = %q, want %q", report.Status, StatusFailed)
+	}
+	if report.TerminationReason != "error" {
+		t.Errorf("termination reason = %q, want error", report.TerminationReason)
 	}
 }

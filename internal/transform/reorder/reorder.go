@@ -38,8 +38,8 @@ func (t *Transformer) Apply(
 	ctx context.Context,
 	e event.Event,
 ) ([]event.Event, error) {
-	if err := ctx.Err(); err != nil {
-		return nil, err
+	if ctx.Err() != nil {
+		return nil, context.Cause(ctx)
 	}
 
 	t.buffer = append(t.buffer, e)
@@ -54,8 +54,8 @@ func (t *Transformer) Apply(
 func (t *Transformer) Flush(
 	ctx context.Context,
 ) ([]event.Event, error) {
-	if err := ctx.Err(); err != nil {
-		return nil, err
+	if ctx.Err() != nil {
+		return nil, context.Cause(ctx)
 	}
 
 	return t.drain(), nil
