@@ -35,7 +35,7 @@ EventChaos aims to become a transport-agnostic chaos testing toolkit for recorde
   for standalone sources.
 - [x] TLS and mutual TLS for sources and sinks.
 - [x] Extended scenario connection lifecycle management.
-- [ ] Scenario execution limits.
+- [x] Scenario execution limits.
 - [ ] Time-based flushing of buffered events.
 
 ## M4 — Declarative Scenarios

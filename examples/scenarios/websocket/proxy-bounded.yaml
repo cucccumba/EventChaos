@@ -1,0 +1,37 @@
+version: 1
+name: bounded-websocket-proxy
+description: Apply bidirectional chaos within shared execution limits
+seed: 42
+
+limits:
+  max_duration: 2m
+  max_input_events: 1000
+  max_published_events: 1500
+
+proxy:
+  type: websocket
+  drain_timeout: 5s
+
+  upstream:
+    url: "${UPSTREAM_WS_URL}"
+    connect_timeout: 10s
+
+  downstream:
+    listen_address: "${DOWNSTREAM_ADDRESS:-127.0.0.1:8080}"
+    path: /events
+    accept_timeout: 60s
+
+  downstream_to_upstream:
+    transforms:
+      - type: sync_delay
+        probability: 0.2
+        min_delay: 100ms
+        max_delay: 500ms
+
+  upstream_to_downstream:
+    transforms:
+      - type: duplicate
+        probability: 0.2
+
+      - type: reorder
+        window: 5

@@ -1,0 +1,19 @@
+version: 1
+name: bounded-streaming
+description: Limit input and published events in a recorded stream
+seed: 42
+
+limits:
+  max_input_events: 3
+  max_published_events: 5
+
+source:
+  type: jsonl
+  path: examples/events.jsonl
+
+transforms:
+  - type: duplicate
+    probability: 1.0
+
+sink:
+  type: stdout

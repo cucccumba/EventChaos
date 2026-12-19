@@ -86,8 +86,79 @@ configuration reference.
 | `transforms` | No | Ordered list of transformers. |
 | `sink` | Streaming only | Event sink configuration. |
 | `proxy` | Proxy only | Event sink configuration. |
+| `limits` | No | Optional scenario execution limits. |
 
 An empty or omitted transformer list forwards events without modifications.
+
+## Execution Limits
+
+Both streaming and proxy scenarios support optional execution
+limits through the top-level `limits` configuration.
+
+```yaml
+limits:
+  max_duration: 5m
+  max_input_events: 10000
+  max_published_events: 15000
+```
+
+| Parameter | Default | Description |
+|---|---|---|
+| `max_duration` | Unlimited | Maximum scenario execution duration. |
+| `max_input_events` | Unlimited | Maximum number of events admitted for processing. |
+| `max_published_events` | Unlimited | Maximum number of successfully published events. |
+
+All limits are independent and optional. Omitting the `limits`
+mapping or leaving it empty preserves unlimited execution.
+
+Duration values use Go duration syntax, such as `500ms`, `30s`,
+`5m`, or `1h30m`.
+
+Event-count limits must be positive integers representable as
+unsigned 64-bit integers. Explicit zero, negative values, and
+overflowing values are rejected.
+
+### Event Counting
+
+Input events are counted when admitted for processing,
+even if a transformer subsequently drops them.
+
+Published events are counted after a successful sink or
+WebSocket write. Duplicated events and events emitted during
+pipeline flushing count individually.
+
+WebSocket control frames and messages waiting in reader queues
+do not consume event budgets.
+
+### Termination Behavior
+
+- Reaching the input event limit stops further input admission,
+  completes admitted work, and flushes the active pipelines.
+- Reaching the published event limit stops further processing
+  and discards pending output.
+- Reaching the duration limit cancels context-aware operations,
+  including transport initialization, reads, writes,
+  transformer delays, and pipeline flushing.
+
+The duration limit starts after scenario validation and before
+component initialization.
+
+Resource cleanup and report generation may complete after the
+execution deadline. Operations that do not support context
+cancellation, such as a blocked standard output write, may also
+delay termination.
+
+Event-count limits alone do not bound execution time when a
+source is idle or an operation is blocked.
+
+Reaching an execution limit is considered successful
+completion rather than an execution error.
+
+The duration and publication limits remain active throughout
+input-limit and end-of-stream flushing.
+
+See [Execution Reports](reports.md) for termination reasons
+and exit codes.
 
 ## Sources
 
