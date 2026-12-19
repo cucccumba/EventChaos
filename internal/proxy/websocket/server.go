@@ -184,7 +184,7 @@ func (p *Proxy) waitForClient(
 
 	select {
 	case <-ctx.Done():
-		return nil, ctx.Err()
+		return nil, context.Cause(ctx)
 
 	case <-p.serverDone:
 		p.mu.Lock()
@@ -200,7 +200,7 @@ func (p *Proxy) waitForClient(
 		p.mu.Lock()
 		defer p.mu.Unlock()
 
-		if err := ctx.Err(); err != nil {
+		if err := context.Cause(ctx); err != nil {
 			return nil, err
 		}
 

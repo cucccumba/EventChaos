@@ -18,8 +18,8 @@ func waitForSink(
 	ctx context.Context,
 	sink engine.Sink,
 ) error {
-	if err := ctx.Err(); err != nil {
-		return err
+	if ctx.Err() != nil {
+		return context.Cause(ctx)
 	}
 
 	if waiter, ok := sink.(clientWaiter); ok {

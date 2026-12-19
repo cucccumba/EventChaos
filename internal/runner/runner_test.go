@@ -10,7 +10,10 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"testing/synctest"
+	"time"
 
+	"github.com/cucccumba/eventchaos/internal/engine"
 	"github.com/cucccumba/eventchaos/internal/scenario"
 )
 
@@ -357,6 +360,12 @@ type failingWriter struct {
 	err error
 }
 
+type writerFunc func([]byte) (int, error)
+
+func (write writerFunc) Write(p []byte) (int, error) {
+	return write(p)
+}
+
 func (w failingWriter) Write(
 	_ []byte,
 ) (int, error) {
@@ -516,4 +525,85 @@ func TestRunLeavesExternalWriterOpen(t *testing.T) {
 	if _, err := output.WriteString("after run\n"); err != nil {
 		t.Fatalf("write after Run: %v", err)
 	}
+}
+
+func TestRunStreamingMaxDuration(t *testing.T) {
+	definition := testScenario(writeEvents(t, "{}\n"))
+	maxDuration := time.Second
+	definition.Limits.MaxDuration = &maxDuration
+	definition.Transforms = []scenario.ComponentConfig{
+		{
+			Type: "sync_delay",
+			Params: map[string]any{
+				"probability": 1,
+				"min_delay":   "2s",
+				"max_delay":   "2s",
+			},
+		},
+	}
+
+	synctest.Test(t, func(t *testing.T) {
+		result, err := Run(context.Background(), definition, io.Discard)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if result.Mode != ModeStreaming {
+			t.Fatalf("mode = %q, want %q", result.Mode, ModeStreaming)
+		}
+		if result.Stats.TerminationReason != engine.MaxDuration {
+			t.Fatalf("termination reason = %q, want %q", result.Stats.TerminationReason, engine.MaxDuration)
+		}
+		if result.Stats.InputEvents != 1 || result.Stats.PublishedEvents != 0 {
+			t.Fatalf("processed %d input events and published %d, want 1 input and 0 published",
+				result.Stats.InputEvents, result.Stats.PublishedEvents)
+		}
+	})
+}
+
+func TestRunStreamingMaxDurationWhileWaitingForSink(t *testing.T) {
+	definition := testScenario("unused.jsonl")
+	maxDuration := 100 * time.Millisecond
+	definition.Limits.MaxDuration = &maxDuration
+	definition.Sink = scenario.ComponentConfig{
+		Type: "websocket",
+		Params: map[string]any{
+			"listen_address": "127.0.0.1:0",
+			"accept_timeout": "0s",
+		},
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	result, err := Run(ctx, definition, io.Discard)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.Stats.TerminationReason != engine.MaxDuration || result.Stats.InputEvents != 0 {
+		t.Fatalf("unexpected stats while waiting for sink: %+v", result.Stats)
+	}
+}
+
+func TestRunStreamingPreservesEarlierWriteTimeout(t *testing.T) {
+	definition := testScenario(writeEvents(t, "{}\n"))
+	maxDuration := 2 * time.Second
+	definition.Limits.MaxDuration = &maxDuration
+
+	synctest.Test(t, func(t *testing.T) {
+		writeTimeout := fmt.Errorf("write timeout: %w", context.DeadlineExceeded)
+		output := writerFunc(func([]byte) (int, error) {
+			ctx, cancel := context.WithTimeoutCause(t.Context(), time.Second, writeTimeout)
+			defer cancel()
+			<-ctx.Done()
+			// Delay the error's return until after the scenario deadline.
+			time.Sleep(maxDuration)
+			return 0, context.Cause(ctx)
+		})
+		result, err := Run(t.Context(), definition, output)
+		if !errors.Is(err, writeTimeout) {
+			t.Fatalf("Run error = %v, want the original write timeout", err)
+		}
+		if result.Stats.TerminationReason == engine.MaxDuration {
+			t.Fatalf("write timeout classified as %q", engine.MaxDuration)
+		}
+	})
 }

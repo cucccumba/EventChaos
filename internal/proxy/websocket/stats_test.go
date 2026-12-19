@@ -21,7 +21,7 @@ func runProxyAsync(
 	done := make(chan proxyRunResult, 1)
 
 	go func() {
-		stats, err := proxy.Run(ctx)
+		stats, err := proxy.Run(ctx, 0, 0)
 
 		done <- proxyRunResult{
 			stats: stats,
@@ -218,7 +218,7 @@ func TestProxyStatsBeforeSession(t *testing.T) {
 	}
 	defer proxy.Close()
 
-	stats, err := proxy.Run(ctx)
+	stats, err := proxy.Run(ctx, 0, 0)
 
 	if !errors.Is(
 		err,

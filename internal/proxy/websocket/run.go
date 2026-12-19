@@ -11,6 +11,8 @@ import (
 
 func (p *Proxy) Run(
 	ctx context.Context,
+	maxInputEvents uint64,
+	maxPublishedEvents uint64,
 ) (stats ProxyStats, err error) {
 	runCtx, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
@@ -104,10 +106,6 @@ func (p *Proxy) Run(
 
 	downstream, err = p.waitForClient(runCtx)
 	if err != nil {
-		if runCtx.Err() != nil {
-			return stats, context.Cause(runCtx)
-		}
-
 		return stats, fmt.Errorf(
 			"wait for downstream client: %w",
 			err,
@@ -141,11 +139,8 @@ func (p *Proxy) Run(
 		}
 		return stats, readErr
 	}
-	if err != nil {
-		if runCtx.Err() != nil {
-			return stats, context.Cause(runCtx)
-		}
 
+	if err != nil {
 		return stats, err
 	}
 
@@ -155,6 +150,8 @@ func (p *Proxy) Run(
 		runCtx,
 		downstream,
 		upstream,
+		maxInputEvents,
+		maxPublishedEvents,
 	)
 	if err != nil {
 		if runCtx.Err() != nil {

@@ -21,7 +21,8 @@ type ExecutionReport struct {
 
 	Mode string `json:"mode,omitempty"`
 
-	Status Status `json:"status"`
+	Status            Status `json:"status"`
+	TerminationReason string `json:"termination_reason"`
 
 	StartedAt  time.Time `json:"started_at"`
 	FinishedAt time.Time `json:"finished_at"`

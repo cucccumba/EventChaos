@@ -6,6 +6,7 @@ import (
 	"net"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	ws "github.com/coder/websocket"
@@ -28,9 +29,12 @@ type Session struct {
 	workers      sync.WaitGroup
 	drainTimeout time.Duration
 
-	closeOnce sync.Once
-	closeErr  error
-	done      chan struct{}
+	budget *EventBudget
+
+	closeOnce           sync.Once
+	closeErr            error
+	done                chan struct{}
+	completedForwarders atomic.Uint32
 
 	termination SessionTermination
 
@@ -50,7 +54,14 @@ func New(
 	drainTimeout time.Duration,
 	downstreamToUpstreamPipeline *engine.Pipeline,
 	upstreamToDownstreamPipeline *engine.Pipeline,
+	maxInputEvents uint64,
+	maxPublishedEvents uint64,
 ) *Session {
+
+	budget := NewEventBudget(
+		maxInputEvents,
+		maxPublishedEvents,
+	)
 	return &Session{
 		downstream: downstream.Conn,
 		upstream:   upstream.Conn,
@@ -65,6 +76,7 @@ func New(
 			upstream.Conn,
 			upstream.WriteTimeout,
 			downstreamToUpstreamPipeline,
+			budget,
 		),
 
 		upstreamToDownstream: newDirection(
@@ -73,10 +85,13 @@ func New(
 			downstream.Conn,
 			downstream.WriteTimeout,
 			upstreamToDownstreamPipeline,
+			budget,
 		),
 
 		done:         make(chan struct{}),
 		drainTimeout: drainTimeout,
+
+		budget: budget,
 	}
 }
 
@@ -89,11 +104,11 @@ func (s *Session) startWorkers(
 
 	s.workers.Go(func() {
 		err := s.upstreamReader.Run(s.upstream)
-		s.finishRead(responses, UpstreamToDownstream, err, stopRequests, cancel)
+		s.finishRead(responses, s.upstreamToDownstream, err, stopRequests, cancel)
 	})
 	s.workers.Go(func() {
 		<-s.downstreamFinished.Done()
-		s.finishRead(requests, DownstreamToUpstream, context.Cause(s.downstreamFinished), stopResponses, cancel)
+		s.finishRead(requests, s.downstreamToUpstream, context.Cause(s.downstreamFinished), stopResponses, cancel)
 	})
 	s.startForwarder(requests, s.downstreamToUpstream, cancel)
 	s.startForwarder(responses, s.upstreamToDownstream, cancel)
@@ -149,6 +164,16 @@ func (s *Session) Run(parent context.Context) error {
 	ctx, cancel := context.WithCancelCause(parent)
 	defer cancel(nil)
 
+	s.budget.cancelSession = cancel
+
+	s.downstreamReader.DiscardIncomingAfter(
+		s.budget.inputCtx.Done(),
+	)
+
+	s.upstreamReader.DiscardIncomingAfter(
+		s.budget.inputCtx.Done(),
+	)
+
 	s.startWorkers(
 		ctx,
 		cancel,
@@ -192,36 +217,53 @@ func (s *Session) startForwarder(
 	cancel context.CancelCauseFunc,
 ) {
 	s.workers.Go(func() {
+		defer close(forward.done)
 		err := forward.run(ctx)
-		if ctx.Err() != nil && errors.Is(err, ctx.Err()) {
+
+		if err == nil &&
+			s.budget.inputCtx.Err() != nil {
+
+			if ctx.Err() != nil {
+				return
+			}
+
+			if s.completedForwarders.Add(1) == 2 {
+				cancel(errInputLimit)
+			}
+
 			return
 		}
-		// A write racing a close handshake can see a closed socket
-		// before its reader reports the peer's close code.
+
+		if ctx.Err() != nil &&
+			errors.Is(err, context.Cause(ctx)) {
+			return
+		}
+
 		var op *OperationError
-		if errors.As(err, &op) && op.Operation == OperationWrite &&
+		if errors.As(err, &op) &&
+			op.Operation == OperationWrite &&
 			errors.Is(op.Err, net.ErrClosed) {
 			return
 		}
+
 		cancel(err)
 	})
 }
 
 func (s *Session) finishRead(
-	ctx context.Context, direction Direction, err error,
+	ctx context.Context, forward *direction, err error,
 	stopReverse context.CancelFunc, cancel context.CancelCauseFunc,
 ) {
 	cause := &DirectionError{
-		Direction: direction,
+		Direction: forward.name,
 		Err:       &OperationError{Operation: OperationRead, Err: err},
 	}
 	if ws.CloseStatus(err) == ws.StatusNormalClosure {
 		stopReverse()
-		// Next returns this close error after the last queued event.
-		// The forwarder then ends the session without invoking Flush.
 		timer := time.NewTimer(s.drainTimeout)
 		defer timer.Stop()
 		select {
+		case <-forward.done:
 		case <-ctx.Done():
 			// The session ended or the receiving peer also closed.
 		case <-timer.C:
@@ -253,6 +295,8 @@ type DirectionResult struct {
 func (d *direction) result(discarded transport.BufferStats) DirectionResult {
 	stats := d.stats
 	stats.Transformers = slices.Clone(stats.Transformers)
+	discarded.Events += d.discarded.Events
+	discarded.Bytes += d.discarded.Bytes
 	return DirectionResult{Stats: stats, Discarded: discarded}
 }
 

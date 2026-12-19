@@ -27,6 +27,8 @@ const (
 	TerminationTransformerFailure TerminationReason = "transformer_failure"
 	TerminationUnexpectedClose    TerminationReason = "unexpected_close"
 	TerminationInternalFailure    TerminationReason = "internal_failure"
+	TerminationMaxInputEvents     TerminationReason = "max_input_events"
+	TerminationMaxPublishedEvents TerminationReason = "max_published_events"
 )
 
 type Endpoint string
@@ -113,7 +115,9 @@ const (
 )
 
 func (t SessionTermination) IsNormal() bool {
-	return t.Reason == TerminationNormalClose
+	return t.Reason == TerminationNormalClose ||
+		t.Reason == TerminationMaxInputEvents ||
+		t.Reason == TerminationMaxPublishedEvents
 }
 
 func operationEndpoint(
@@ -196,6 +200,14 @@ func ClassifyTermination(
 
 	case errors.Is(err, ws.ErrMessageTooBig):
 		result.Reason = TerminationMessageTooBig
+		return result
+
+	case errors.Is(err, errInputLimit):
+		result.Reason = TerminationMaxInputEvents
+		return result
+
+	case errors.Is(err, errPublishedLimit):
+		result.Reason = TerminationMaxPublishedEvents
 		return result
 	}
 

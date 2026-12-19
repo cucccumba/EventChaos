@@ -26,6 +26,7 @@ func TestDirectionSourcePreservesEOF(t *testing.T) {
 		failingReader{
 			err: io.EOF,
 		},
+		NewEventBudget(0, 0),
 	)
 
 	_, err := source.Next(t.Context())
@@ -47,7 +48,7 @@ func TestDirectionSourceCancellation(t *testing.T) {
 		transport.ReadBufferLimits{MaxEvents: 1, MaxBytes: 1024},
 	)
 
-	source := newDirectionSource(reader)
+	source := newDirectionSource(reader, NewEventBudget(0, 0))
 
 	ctx, cancel := context.WithCancel(
 		t.Context(),
@@ -69,8 +70,10 @@ func TestDirectionSinkRequiresMessageType(
 	t *testing.T,
 ) {
 	sink := newDirectionSink(
+		DownstreamToUpstream,
 		nil,
 		time.Second,
+		NewEventBudget(0, 0),
 	)
 
 	ev := event.Event{
@@ -89,8 +92,10 @@ func TestDirectionSinkRequiresMessageType(
 
 func TestDirectionSinkCancellation(t *testing.T) {
 	sink := newDirectionSink(
+		DownstreamToUpstream,
 		nil,
 		time.Second,
+		NewEventBudget(0, 0),
 	)
 
 	ctx, cancel := context.WithCancel(

@@ -22,8 +22,8 @@ func (s *Sink) Publish(
 	ctx context.Context,
 	e event.Event,
 ) error {
-	if err := ctx.Err(); err != nil {
-		return err
+	if ctx.Err() != nil {
+		return context.Cause(ctx)
 	}
 
 	_, err := fmt.Fprintf(

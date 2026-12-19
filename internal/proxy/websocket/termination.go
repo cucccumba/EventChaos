@@ -21,6 +21,8 @@ const (
 	TerminationTransformerFailure = session.TerminationTransformerFailure
 	TerminationUnexpectedClose    = session.TerminationUnexpectedClose
 	TerminationInternalFailure    = session.TerminationInternalFailure
+	TerminationMaxInputEvents     = session.TerminationMaxInputEvents
+	TerminationMaxPublishedEvents = session.TerminationMaxPublishedEvents
 )
 
 const (

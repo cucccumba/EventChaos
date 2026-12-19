@@ -4,6 +4,31 @@ All notable changes to EventChaos will be documented in this file.
 
 ## [Unreleased]
 
+### Added
+
+- Configurable scenario execution duration limits.
+- Input and published event-count limits.
+- Shared execution budgets for bidirectional WebSocket proxies.
+- Concurrency-safe publication slot reservation.
+- Graceful input-limit shutdown and pipeline flushing.
+- Unified execution termination reasons in JSON reports.
+- Execution limit unit and integration tests.
+
+### Changed
+
+- Scenario duration limits include transport initialization
+  and downstream client acceptance.
+- Successful execution-limit completion returns exit code `0`.
+
+### Compatibility
+
+- Existing scenarios remain unlimited unless execution limits
+  are explicitly configured.
+- Existing transport timeouts and normal peer-close behavior
+  are preserved.
+- Added the `termination_reason` field to JSON report schema
+  version 1.
+
 ## [0.1.0-alpha.3] - 2026-12-16
 
 ### Added

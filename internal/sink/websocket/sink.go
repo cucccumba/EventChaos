@@ -80,9 +80,9 @@ func New(
 		)
 	}
 
-	if err := ctx.Err(); err != nil {
+	if ctx.Err() != nil {
 		_ = listener.Close()
-		return nil, err
+		return nil, context.Cause(ctx)
 	}
 
 	sink := &Sink{
@@ -139,13 +139,13 @@ func (s *Sink) WaitForClient(
 		defer cancel()
 	}
 
-	if err := ctx.Err(); err != nil {
-		return err
+	if ctx.Err() != nil {
+		return context.Cause(ctx)
 	}
 
 	select {
 	case <-ctx.Done():
-		return ctx.Err()
+		return context.Cause(ctx)
 
 	case <-s.done:
 		return ErrSinkClosed
@@ -161,8 +161,8 @@ func (s *Sink) WaitForClient(
 		return ErrSinkClosed
 
 	case <-s.clientReady:
-		if err := ctx.Err(); err != nil {
-			return err
+		if ctx.Err() != nil {
+			return context.Cause(ctx)
 		}
 
 		_, err := s.activeConnection()

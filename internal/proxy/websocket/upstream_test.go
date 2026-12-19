@@ -168,7 +168,7 @@ func TestProxyConnectsUpstream(t *testing.T) {
 	done := make(chan error, 1)
 
 	go func() {
-		_, err := proxy.Run(ctx)
+		_, err := proxy.Run(ctx, 0, 0)
 
 		done <- err
 	}()
@@ -242,7 +242,7 @@ func TestProxyUpstreamHandshakeFailure(t *testing.T) {
 	done := make(chan error, 1)
 
 	go func() {
-		_, err := proxy.Run(ctx)
+		_, err := proxy.Run(ctx, 0, 0)
 
 		done <- err
 	}()
@@ -327,7 +327,7 @@ func TestProxyCloseDuringUpstreamDial(t *testing.T) {
 	done := make(chan error, 1)
 
 	go func() {
-		_, err := proxy.Run(ctx)
+		_, err := proxy.Run(ctx, 0, 0)
 
 		done <- err
 	}()

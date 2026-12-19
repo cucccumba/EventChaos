@@ -121,9 +121,9 @@ func (s *Source) connect(ctx context.Context) error {
 		return net.ErrClosed
 	}
 
-	if err := ctx.Err(); err != nil {
+	if ctx.Err() != nil {
 		_ = conn.CloseNow()
-		return err
+		return context.Cause(ctx)
 	}
 
 	s.conn = conn
@@ -163,8 +163,8 @@ func (s *Source) Next(
 	defer stop()
 
 	for {
-		if err := readCtx.Err(); err != nil {
-			return event.Event{}, err
+		if readCtx.Err() != nil {
+			return event.Event{}, context.Cause(readCtx)
 		}
 
 		if s.lifecycleCtx.Err() != nil {
@@ -177,8 +177,8 @@ func (s *Source) Next(
 			return ev, nil
 		}
 
-		if readCtx.Err() != nil {
-			return event.Event{}, readCtx.Err()
+		if readCtx.Err() != nil && errors.Is(err, context.Cause(readCtx)) {
+			return event.Event{}, err
 		}
 
 		s.disconnect()

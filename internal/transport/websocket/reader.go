@@ -24,6 +24,9 @@ type Reader struct {
 	bytes  int64
 	err    error
 	done   bool
+
+	discardAfter <-chan struct{}
+	discarded    BufferStats
 }
 
 type BufferStats struct {
@@ -41,9 +44,11 @@ func (r *Reader) DiscardBuffered() BufferStats {
 	defer r.mu.Unlock()
 
 	stats := BufferStats{
-		Events: uint64(len(r.events)),
-		Bytes:  r.bytes,
+		Events: r.discarded.Events + uint64(len(r.events)),
+		Bytes:  r.discarded.Bytes + r.bytes,
 	}
+
+	r.discarded = BufferStats{}
 
 	clear(r.events)
 
@@ -51,6 +56,13 @@ func (r *Reader) DiscardBuffered() BufferStats {
 	r.bytes = 0
 
 	return stats
+}
+
+func (r *Reader) DiscardIncomingAfter(done <-chan struct{}) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	r.discardAfter = done
 }
 
 // NewReader creates a reader with validated, finite queue limits.
@@ -106,6 +118,16 @@ func (r *Reader) readMessages(conn *ws.Conn) error {
 func (r *Reader) enqueue(ev event.Event) bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+
+	select {
+	case <-r.discardAfter:
+		r.discarded.Events++
+		r.discarded.Bytes += int64(len(ev.Payload))
+		return true
+
+	default:
+	}
+
 	size := int64(len(ev.Payload))
 	if len(r.events) >= r.limits.MaxEvents || size > r.limits.MaxBytes-r.bytes {
 		return false
@@ -143,7 +165,7 @@ func (r *Reader) Next(ctx context.Context) (event.Event, error) {
 		}
 		select {
 		case <-ctx.Done():
-			return event.Event{}, ctx.Err()
+			return event.Event{}, context.Cause(ctx)
 		case <-r.ready:
 		}
 	}

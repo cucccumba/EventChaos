@@ -22,6 +22,7 @@ Existing report files are not overwritten.
   "scenario": "duplicate-delivery",
   "seed": 42,
   "status": "success",
+  "termination_reason": "source_exhausted",
   "started_at": "2026-12-11T12:00:00Z",
   "finished_at": "2026-12-11T12:00:00Z",
   "duration_ms": 0,
@@ -76,6 +77,54 @@ Raw error messages are not included in JSON reports.
 
 Scenario metadata may be omitted if execution fails before the scenario is validated.
 
+## Termination Reasons
+
+The top-level `termination_reason` field describes why
+scenario execution ended.
+
+| Status | Termination reason | Description |
+|---|---|---|
+| `success` | `source_exhausted` | The streaming source reached the end of its input. |
+| `success` | `peer_closed` | A proxy peer closed the connection normally. |
+| `success` | `max_duration` | The scenario duration limit was reached. |
+| `success` | `max_input_events` | The input event limit was reached. |
+| `success` | `max_published_events` | The publication limit was reached. |
+| `canceled` | `canceled` | Execution was canceled by the caller. |
+| `timeout` | `timeout` | An external deadline or transport timeout was reached. |
+| `failed` | `error` | An execution error occurred. |
+
+Successful completion caused by an execution limit does not
+produce an execution error.
+
+The scenario duration limit is distinct from transport
+timeouts. Reaching `max_duration` produces a successful
+execution status, whereas a transport timeout produces
+a timeout status.
+
+Proxy reports retain the detailed `proxy_stats.termination`
+object alongside the unified top-level termination reason.
+
+The new field is an additive change to report schema version 1.
+
+### CI/CD Assertions
+
+Verify that a bounded experiment reached its publication limit:
+
+```bash
+jq -e '.status == "success" and
+       .termination_reason == "max_published_events"' report.json
+```
+
+Verify the total number of published events across both
+proxy directions:
+
+```bash
+jq -e '(
+  .proxy_stats.downstream_to_upstream.published_events +
+  .proxy_stats.upstream_to_downstream.published_events
+) <= 1500' report.json
+```
+
 ## Metrics
 
 Execution reports include engine-level and per-transformer statistics.
@@ -101,6 +150,8 @@ It does not include report serialization.
 
 A successful execution status indicates that EventChaos completed the scenario. It does not indicate that the target application passed a resilience test.
 
+Reaching a configured execution limit returns exit code `0` provided that resource cleanup and report generation succeed.
+
 ## Proxy Execution Reports
 
 Proxy scenarios produce directional execution statistics instead
@@ -108,8 +159,6 @@ of a single streaming statistics object.
 
 Proxy reports contain `"mode": "proxy"` and a `proxy_stats` object
 when runtime statistics are available.
-
-Existing streaming reports retain their original schema.
 
 Each direction contains its own seed, duration, input event count,
 published event count, transformer metrics, and discarded read

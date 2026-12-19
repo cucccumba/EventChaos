@@ -139,6 +139,9 @@ func New(
 		options.Downstream.ListenAddress,
 	)
 	if err != nil {
+		if ctx.Err() != nil && errors.Is(err, ctx.Err()) {
+			return nil, context.Cause(ctx)
+		}
 		return nil, fmt.Errorf(
 			"listen websocket proxy: %w",
 			err,
@@ -147,7 +150,7 @@ func New(
 
 	if err := ctx.Err(); err != nil {
 		_ = listener.Close()
-		return nil, err
+		return nil, context.Cause(ctx)
 	}
 
 	client := transport.NewHTTPClient(
