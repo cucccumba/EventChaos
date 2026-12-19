@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/cucccumba/eventchaos/internal/engine"
+	wsproxy "github.com/cucccumba/eventchaos/internal/proxy/websocket"
 	"github.com/cucccumba/eventchaos/internal/runner"
 )
 
@@ -20,8 +21,9 @@ func Build(
 	report := ExecutionReport{
 		Version: CurrentVersion,
 
-		Scenario: result.ScenarioName,
-		Status:   status,
+		Scenario:          result.ScenarioName,
+		Status:            status,
+		TerminationReason: resolveTerminationReason(result, status),
 
 		StartedAt:  startedAt.UTC(),
 		FinishedAt: finishedAt.UTC(),
@@ -115,4 +117,35 @@ func mapStats(stats engine.Stats) ExecutionStats {
 	}
 
 	return result
+}
+
+func resolveTerminationReason(
+	result runner.Result,
+	status Status,
+) string {
+	switch status {
+	case StatusFailed:
+		return "error"
+	case StatusCanceled:
+		return "canceled"
+	case StatusTimeout:
+		return "timeout"
+	}
+
+	if result.Stats.TerminationReason == engine.MaxDuration {
+		return string(engine.MaxDuration)
+	}
+
+	if result.Mode == runner.ModeProxy && result.ProxyStats != nil {
+		switch result.ProxyStats.Termination.Reason {
+		case wsproxy.TerminationNormalClose:
+			return "peer_closed"
+		case wsproxy.TerminationMaxInputEvents:
+			return string(engine.MaxInputEvents)
+		case wsproxy.TerminationMaxPublishedEvents:
+			return string(engine.MaxPublishedEvents)
+		}
+	}
+
+	return string(result.Stats.TerminationReason)
 }
