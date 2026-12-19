@@ -319,6 +319,61 @@ func TestProxyDirectionalDrop(t *testing.T) {
 	)
 }
 
+func TestProxyInputLimitWithDroppedEvents(t *testing.T) {
+	ctx := limitTestContext(t)
+
+	client, _, done := newLimitedChaosProxy(
+		t,
+		ctx,
+		func(o *Options) {
+			o.DownstreamToUpstream.TransformerFactory =
+				func(seed int64) ([]engine.Transformer, error) {
+					tr, err := drop.New(1, seed)
+					if err != nil {
+						return nil, err
+					}
+
+					return []engine.Transformer{tr}, nil
+				}
+		},
+		1,
+		0,
+	)
+
+	writeMessage(
+		t, ctx, client,
+		ws.MessageText,
+		[]byte("drop-me"),
+	)
+
+	stats := awaitLimit(t, ctx, done, TerminationMaxInputEvents)
+
+	downstream := stats.DownstreamToUpstream.Stats
+
+	if downstream.InputEvents != 1 ||
+		downstream.PublishedEvents != 0 {
+		t.Fatalf("unexpected stats: %+v", downstream)
+	}
+
+	if len(downstream.Transformers) != 1 {
+		t.Fatal("expected one transformer")
+	}
+
+	tr := downstream.Transformers[0]
+
+	if tr.RemovedEvents != 1 ||
+		tr.OutputEvents != 0 ||
+		tr.ApplyErrors != 0 {
+		t.Fatalf("unexpected drop stats: %+v", tr)
+	}
+
+	assertEngineStats(
+		t,
+		stats.UpstreamToDownstream.Stats,
+		0,
+	)
+}
+
 func readPayloads(
 	t *testing.T,
 	ctx context.Context,

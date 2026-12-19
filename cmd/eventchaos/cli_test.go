@@ -382,6 +382,9 @@ sink:
 	if executionReport.Status != report.StatusSuccess {
 		t.Fatal("expected successful execution")
 	}
+	if executionReport.TerminationReason != "source_exhausted" {
+		t.Errorf("termination reason = %q, want source_exhausted", executionReport.TerminationReason)
+	}
 
 	if executionReport.Stats.InputEvents != 2 {
 		t.Fatal("expected two input events")
@@ -398,6 +401,135 @@ sink:
 
 	if strings.Count(output.String(), "\n") != 4 {
 		t.Fatal("unexpected event output")
+	}
+}
+
+func runSuccessfulScenario(t *testing.T, ctx context.Context, scenario string, stdout io.Writer, wantReason string) report.ExecutionReport {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "report.json")
+	args := []string{"run", writeScenarioFile(t, scenario), "--report", path}
+	if err := runCLI(ctx, args, stdout, io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	got := readExecutionReport(t, path)
+	if got.Status != report.StatusSuccess || got.Error != nil {
+		t.Fatalf("expected successful execution, got status %q and error %+v", got.Status, got.Error)
+	}
+	if got.TerminationReason != wantReason {
+		t.Errorf("termination reason = %q, want %q", got.TerminationReason, wantReason)
+	}
+	return got
+}
+
+func TestCLIRunWithEventLimits(t *testing.T) {
+	source := filepath.Join(t.TempDir(), "events.jsonl")
+	if err := os.WriteFile(source, []byte("{\"id\":1}\n{\"id\":2}\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	tests := []struct {
+		name          string
+		limits        string
+		wantInput     uint64
+		wantPublished uint64
+		wantReason    string
+	}{
+		{name: "unlimited", wantInput: 2, wantPublished: 4, wantReason: "source_exhausted"},
+		{name: "input limit", limits: "limits: {max_input_events: 1}", wantInput: 1, wantPublished: 2, wantReason: "max_input_events"},
+		{name: "published limit", limits: "limits: {max_published_events: 1}", wantInput: 1, wantPublished: 1, wantReason: "max_published_events"},
+		{name: "combined limits", limits: "limits: {max_input_events: 1, max_published_events: 1}", wantInput: 1, wantPublished: 1, wantReason: "max_published_events"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			scenario := fmt.Sprintf(`version: 1
+name: event-limits-test
+seed: 42
+%s
+source: {type: jsonl, path: %q}
+transforms:
+  - {type: duplicate, probability: 1}
+sink: {type: stdout}
+`, tt.limits, source)
+			var output bytes.Buffer
+			got := runSuccessfulScenario(t, context.Background(), scenario, &output, tt.wantReason)
+			if got.Stats.InputEvents != tt.wantInput || got.Stats.PublishedEvents != tt.wantPublished {
+				t.Errorf("input/published = %d/%d, want %d/%d", got.Stats.InputEvents, got.Stats.PublishedEvents, tt.wantInput, tt.wantPublished)
+			}
+			if lines := strings.Count(output.String(), "\n"); uint64(lines) != tt.wantPublished {
+				t.Errorf("stdout lines = %d, want %d", lines, tt.wantPublished)
+			}
+		})
+	}
+}
+
+func TestCLIRunWithReorderAndLimits(t *testing.T) {
+	source := filepath.Join(t.TempDir(), "events.jsonl")
+	if err := os.WriteFile(source, []byte("{\"id\":1}\n{\"id\":2}\n{\"id\":3}\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	scenario := fmt.Sprintf(`version: 1
+name: bounded-reorder
+seed: 42
+limits: {max_input_events: 2, max_published_events: 1}
+source: {type: jsonl, path: %q}
+transforms:
+  - {type: reorder, window: 5}
+sink: {type: stdout}
+`, source)
+	var output bytes.Buffer
+	got := runSuccessfulScenario(t, context.Background(), scenario, &output, "max_published_events")
+	if got.Stats.InputEvents != 2 || got.Stats.PublishedEvents != 1 {
+		t.Errorf("input/published = %d/%d, want 2/1", got.Stats.InputEvents, got.Stats.PublishedEvents)
+	}
+	if len(got.Stats.Transformers) != 1 {
+		t.Fatalf("got %d transformers, want 1", len(got.Stats.Transformers))
+	}
+	stage := got.Stats.Transformers[0]
+	if stage.Name != "reorder" || stage.InputEvents != 2 || stage.OutputEvents != 2 || stage.BufferedEvents != 0 {
+		t.Errorf("expected reorder to flush both buffered events, got %+v", stage)
+	}
+	switch output.String() {
+	case "{\"id\":1}\n", "{\"id\":2}\n":
+	default:
+		t.Errorf("expected one of the first two events on stdout, got %q", output.String())
+	}
+}
+
+func TestCLIStreamingDurationLimit(t *testing.T) {
+	const scenario = `version: 1
+name: duration-limit-test
+seed: 42
+limits: {max_duration: 100ms}
+source: {type: jsonl, path: unused.jsonl}
+sink:
+  type: websocket
+  listen_address: "127.0.0.1:0"
+  accept_timeout: 0s
+`
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	got := runSuccessfulScenario(t, ctx, scenario, io.Discard, "max_duration")
+	if got.Stats.InputEvents != 0 || got.Stats.PublishedEvents != 0 {
+		t.Errorf("input/published = %d/%d, want 0/0", got.Stats.InputEvents, got.Stats.PublishedEvents)
+	}
+}
+
+func TestCLIProxyDurationLimit(t *testing.T) {
+	const scenario = `version: 1
+name: proxy-duration-limit-test
+seed: 42
+limits: {max_duration: 100ms}
+proxy:
+  type: websocket
+  upstream: {url: "ws://127.0.0.1:9090/events"}
+  downstream:
+    listen_address: "127.0.0.1:0"
+    accept_timeout: 3s
+`
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	got := runSuccessfulScenario(t, ctx, scenario, io.Discard, "max_duration")
+	if got.Mode != "proxy" {
+		t.Errorf("mode = %q, want proxy", got.Mode)
 	}
 }
 
@@ -440,6 +572,9 @@ transforms:
 				t.Fatalf("got %v, want %q", err, tc.wantErr)
 			}
 			got := readExecutionReport(t, path)
+			if got.TerminationReason != "error" {
+				t.Errorf("termination reason = %q, want error", got.TerminationReason)
+			}
 			if got.Status != report.StatusFailed || got.Error == nil || got.Error.Code != "execution_failed" || got.Scenario != tc.wantScenario {
 				t.Fatalf("unexpected failure report: %+v", got)
 			}
@@ -457,6 +592,9 @@ transforms:
 			t.Fatalf("unexpected execution error: %v", err)
 		}
 		got := readExecutionReport(t, path)
+		if got.TerminationReason != "error" {
+			t.Errorf("termination reason = %q, want error", got.TerminationReason)
+		}
 		if got.Status != report.StatusFailed || got.Stats.InputEvents != 1 || got.Stats.PublishedEvents != 4 || len(got.Stats.Transformers) != 2 {
 			t.Fatalf("unexpected partial report: %+v", got)
 		}
@@ -474,13 +612,14 @@ func TestCLIContextReports(t *testing.T) {
 	expired, release := context.WithDeadline(context.Background(), time.Unix(1, 0))
 	defer release()
 	for _, tc := range []struct {
-		ctx     context.Context
-		wantErr error
-		status  report.Status
-		code    string
+		ctx        context.Context
+		wantErr    error
+		status     report.Status
+		code       string
+		wantReason string
 	}{
-		{canceled, context.Canceled, report.StatusCanceled, "context_canceled"},
-		{expired, context.DeadlineExceeded, report.StatusTimeout, "deadline_exceeded"},
+		{canceled, context.Canceled, report.StatusCanceled, "context_canceled", "canceled"},
+		{expired, context.DeadlineExceeded, report.StatusTimeout, "deadline_exceeded", "timeout"},
 	} {
 		t.Run(tc.code, func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "report.json")
@@ -489,6 +628,9 @@ func TestCLIContextReports(t *testing.T) {
 				t.Fatalf("got %v, want %v", err, tc.wantErr)
 			}
 			got := readExecutionReport(t, path)
+			if got.TerminationReason != tc.wantReason {
+				t.Errorf("termination reason = %q, want %q", got.TerminationReason, tc.wantReason)
+			}
 			if got.Status != tc.status || got.Error == nil || got.Error.Code != tc.code {
 				t.Fatalf("unexpected context report: %+v", got)
 			}

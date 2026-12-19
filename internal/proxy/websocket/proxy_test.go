@@ -263,3 +263,34 @@ func (b *publicationBarrier) Apply(ctx context.Context, ev event.Event) ([]event
 		return nil, ctx.Err()
 	}
 }
+
+func TestProxyInputLimitWithIdleDirection(t *testing.T) {
+	ctx := limitTestContext(t)
+
+	client, peer, done := newLimitedChaosProxy(
+		t, ctx, nil, 1, 0,
+	)
+
+	writeMessage(
+		t, ctx, client,
+		ws.MessageText, []byte("request"),
+	)
+
+	assertMessage(
+		t, ctx, peer,
+		ws.MessageText, []byte("request"),
+	)
+
+	stats := awaitLimit(
+		t, ctx, done, TerminationMaxInputEvents,
+	)
+
+	if stats.TotalInputEvents() != 1 ||
+		stats.TotalPublishedEvents() != 1 {
+		t.Fatalf("unexpected stats: %+v", stats)
+	}
+
+	if stats.UpstreamToDownstream.Stats.InputEvents != 0 {
+		t.Fatal("unexpected upstream events")
+	}
+}

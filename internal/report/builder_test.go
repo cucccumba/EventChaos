@@ -277,6 +277,11 @@ func TestBuildProxyTerminationReason(t *testing.T) {
 			if report.Error != nil {
 				t.Fatal("unexpected execution error")
 			}
+
+			if report.ProxyStats == nil ||
+				report.ProxyStats.Termination.Reason != string(tt.reason) {
+				t.Fatal("unexpected proxy termination reason")
+			}
 		})
 	}
 }
