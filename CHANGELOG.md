@@ -24,13 +24,15 @@ All notable changes to EventChaos will be documented in this file.
   and downstream client acceptance.
 - Successful execution-limit completion returns exit code `0`.
 - Proxy discarded-read metrics now include events discarded before pipeline admission.
+- Normal WebSocket peer closure now triggers final pipeline
+  flushing in the direction of the remaining connected peer.
+- Graceful close draining includes pending transformer output
+  and respects execution limits and drain timeouts.
 
 ### Compatibility
 
 - Existing scenarios remain unlimited unless execution limits
   are explicitly configured.
-- Existing transport timeouts and normal peer-close behavior
-  are preserved.
 - Added the `termination_reason` field to JSON report schema
   version 1.
 - Legacy EVENTCHAOS_REORDER_FLUSH_TIMEOUT environment configuration.

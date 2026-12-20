@@ -352,9 +352,10 @@ Upcoming milestones:
 
 - [x] WebSocket integration and bidirectional chaos proxy.
 - [x] Declarative YAML scenarios.
+- [ ] Targeted Chaos Injection
+- [ ] Scenario Validation & Observability
 - [ ] Kafka integration.
 - [ ] Record and replay.
-- [ ] Declarative assertions.
 - [ ] Public MVP release.
 
 See the full [Roadmap](docs/roadmap.md) for details.
