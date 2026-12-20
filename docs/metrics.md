@@ -118,17 +118,19 @@ termination information.
 Discarded reader queue events are distinct from intentionally
 dropped events reported by transformers.
 
-A normally completed proxy session may still contain
-buffered transformer events.
+Normal peer closure triggers draining and final pipeline
+flushing in the direction from the closing peer to the
+remaining connected peer.
 
-Time-based flushing releases incomplete reorder windows
-during active session processing when their configured
-deadlines are reached.
+The reverse pipeline is canceled without flushing and
+may retain buffered transformer events.
 
-However, normal peer closure does not automatically
-trigger a final pipeline flush. Reaching the scenario
-input event limit initiates final flushing while the
-transports remain available.
+Final flushing remains subject to execution limits,
+drain timeout, and transport availability.
+
+Reaching the scenario input event limit initiates final
+flushing of both active pipelines while their transports
+remain available.
 
 Consequently, streaming metric consistency equations should
 only be applied when all input events have been processed,
