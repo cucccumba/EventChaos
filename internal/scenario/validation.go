@@ -315,9 +315,26 @@ func validateReorder(
 	parameters map[string]any,
 ) (TransformerConfig, error) {
 	if err := params.ValidateParams(
-		parameters, "window",
+		parameters,
+		"window",
+		"flush_timeout",
 	); err != nil {
 		return nil, err
+	}
+
+	flushTimeout, err := params.DurationParam(
+		parameters,
+		"flush_timeout",
+		0,
+	)
+	if err != nil {
+		return nil, err
+	}
+
+	if flushTimeout < 0 {
+		return nil, errors.New(
+			"flush_timeout cannot be negative",
+		)
 	}
 
 	window, err := params.IntParam(parameters, "window", 5)
@@ -332,7 +349,8 @@ func validateReorder(
 	}
 
 	return ReorderConfig{
-		Window: window,
+		Window:       window,
+		FlushTimeout: flushTimeout,
 	}, nil
 }
 

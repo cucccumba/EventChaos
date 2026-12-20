@@ -62,9 +62,10 @@ func buildTransformer(
 		)
 
 	case scenario.ReorderConfig:
-		return reorder.New(
+		return reorder.NewWithFlushTimeout(
 			c.Window,
 			seed,
+			c.FlushTimeout,
 		)
 
 	case scenario.SyncDelayConfig:

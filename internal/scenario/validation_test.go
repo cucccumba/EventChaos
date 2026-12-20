@@ -141,6 +141,46 @@ func TestValidateTransformerOrder(t *testing.T) {
 	}
 }
 
+func TestValidateReorderFlushTimeout(t *testing.T) {
+	tests := []struct {
+		name    string
+		value   any
+		want    time.Duration
+		wantErr string
+	}{
+		{name: "omitted"},
+		{name: "zero", value: "0s"},
+		{name: "milliseconds", value: "500ms", want: 500 * time.Millisecond},
+		{name: "seconds", value: "2s", want: 2 * time.Second},
+		{name: "negative", value: "-1s", wantErr: "flush_timeout cannot be negative"},
+		{name: "invalid duration", value: "invalid", wantErr: "invalid flush_timeout"},
+		{name: "integer", value: 500, wantErr: "flush_timeout must be a duration string"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			transform := ComponentConfig{Type: "reorder"}
+			if tt.value != nil {
+				transform.Params = map[string]any{"flush_timeout": tt.value}
+			}
+			sc := validDefinition()
+			sc.Transforms = []ComponentConfig{transform}
+			result, err := sc.Validate()
+			if tt.wantErr != "" {
+				if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
+					t.Fatalf("Validate() error = %v, want %q", err, tt.wantErr)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := result.Transforms[0].(ReorderConfig).FlushTimeout; got != tt.want {
+				t.Errorf("FlushTimeout = %v, want %v", got, tt.want)
+			}
+		})
+	}
+}
+
 func TestValidateInvalidTransformers(t *testing.T) {
 	tests := []struct {
 		name    string
