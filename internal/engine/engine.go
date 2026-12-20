@@ -137,6 +137,11 @@ func (e *Engine) RunWithLimits(
 			return stats, err
 		}
 
+		if ctx.Err() != nil {
+			stats.discardReadResult(result)
+			return stats, context.Cause(ctx)
+		}
+
 		stats.InputEvents++
 
 		if err := e.pipeline.Process(
