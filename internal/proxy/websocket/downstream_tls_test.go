@@ -5,6 +5,7 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"net"
+	"net/http"
 	"strings"
 	"testing"
 	"time"
@@ -342,6 +343,12 @@ func TestProxyCloseDuringDownstreamTLSHandshake(
 	}
 	defer proxy.Close()
 
+	accepted := make(chan struct{})
+	proxy.server.ConnState = func(_ net.Conn, state http.ConnState) {
+		if state == http.StateNew {
+			close(accepted)
+		}
+	}
 	done := runProxyAsync(ctx, proxy)
 
 	var dialer net.Dialer
@@ -363,6 +370,13 @@ func TestProxyCloseDuringDownstreamTLSHandshake(
 	})
 	if err != nil {
 		t.Fatal(err)
+	}
+
+	// New binds the listener before Run starts serving it.
+	select {
+	case <-accepted:
+	case <-ctx.Done():
+		t.Fatal("server did not accept the TLS connection")
 	}
 
 	closeDone := make(chan error, 1)
