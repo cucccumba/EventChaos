@@ -6,25 +6,25 @@ EventChaos aims to become a transport-agnostic chaos testing toolkit for recorde
 
 **Status: Completed**
 
-- Transport-independent event model.
-- Streaming engine and transformation pipeline.
-- JSONL source and stdout sink.
-- Duplicate and Drop transformers.
-- Seed-based deterministic execution.
-- Environment-based configuration.
+- [x] Transport-independent event model.
+- [x] Streaming engine and transformation pipeline.
+- [x] JSONL source and stdout sink.
+- [x] Duplicate and Drop transformers.
+- [x] Seed-based deterministic execution.
+- [x] Environment-based configuration.
 
 ## M2 — Chaos Transformers
 
 **Status: Completed**
 
-- Window-based event reordering.
-- Context-aware synchronous delays.
-- Per-transformer execution metrics.
-- Pipeline integration tests.
+- [x] Window-based event reordering.
+- [x] Context-aware synchronous delays.
+- [x] Per-transformer execution metrics.
+- [x] Pipeline integration tests.
 
 ## M3 — WebSocket Integration
 
-**Status: In Progress**
+**Status: Completed**
 
 - [x] WebSocket Client Source.
 - [x] WebSocket Server Sink.
@@ -36,18 +36,18 @@ EventChaos aims to become a transport-agnostic chaos testing toolkit for recorde
 - [x] TLS and mutual TLS for sources and sinks.
 - [x] Extended scenario connection lifecycle management.
 - [x] Scenario execution limits.
-- [ ] Time-based flushing of buffered events.
+- [x] Time-based flushing of buffered events.
 
 ## M4 — Declarative Scenarios
 
 **Status: Completed**
 
-- YAML-based scenario configuration.
-- Configurable transformer ordering.
-- Component factories.
-- Environment variable substitution.
-- CLI improvements.
-- Machine-readable execution reports.
+- [x] YAML-based scenario configuration.
+- [x] Configurable transformer ordering.
+- [x] Component factories.
+- [x] Environment variable substitution.
+- [x] CLI improvements.
+- [x] Machine-readable execution reports.
 
 ## M5 — Kafka Integration
 

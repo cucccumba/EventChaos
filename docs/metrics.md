@@ -6,25 +6,25 @@ EventChaos collects engine-level and per-transformer statistics. Execution repor
 
 | Metric | Description |
 |---|---|
-| `InputEvents` | Number of events successfully read from the source. |
+| `InputEvents` | Number of events admitted into the pipeline. |
 | `PublishedEvents` | Number of events successfully published to the sink. |
 | `Duration` | Total engine execution time, including transformations, delays, flushing, and publication. |
+| `DiscardedReadEvents` | Number of read events discarded before pipeline admission. |
+| `DiscardedReadBytes` | Total payload size of discarded read events. |
 
 ## Transformer metrics
 
 | Metric | Description |
 |---|---|
-| `InputEvents` | Number of events admitted into the pipeline. |
-| `OutputEvents` | Number of events successfully returned by Apply(), Flush(), and FlushDue(). |
+| `InputEvents` | Number of events passed to `Apply()`, including failed calls. |
+| `OutputEvents` | Number of events successfully returned by `Apply()`, `Flush()`, and `FlushDue()`. |
 | `AddedEvents` | Number of additional events created. |
 | `RemovedEvents` | Number of intentionally dropped events. |
 | `BufferedEvents` | Current number of internally buffered events. |
 | `ReorderedEvents` | Number of events whose position changed within a window. |
 | `DelayedEvents` | Number of successfully completed non-zero event delays. |
 | `ApplyErrors` | Number of failed `Apply()` calls. |
-| `FlushErrors` | Number of failed regular or timed flush operations. |
-| `DiscardedReadEvents` | Number of read events discarded before pipeline admission. |
-| `DiscardedReadBytes` | Total payload size of discarded read events. |
+| `FlushErrors` | Number of failed `Flush()` calls. |
 
 All operation metrics are cumulative counters except `BufferedEvents`, which represents the current buffer size.
 
