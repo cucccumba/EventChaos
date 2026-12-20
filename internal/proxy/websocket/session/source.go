@@ -17,6 +17,7 @@ type directionSource struct {
 }
 
 var _ engine.Source = (*directionSource)(nil)
+var _ engine.AdmissionSource = (*directionSource)(nil)
 
 func newDirectionSource(
 	reader engine.Source,
@@ -26,6 +27,10 @@ func newDirectionSource(
 		reader: reader,
 		budget: budget,
 	}
+}
+
+func (s *directionSource) TryAdmit() bool {
+	return s.budget.TryAdmit()
 }
 
 func (s *directionSource) Next(
@@ -71,11 +76,5 @@ func (s *directionSource) Next(
 		return event.Event{}, context.Cause(ctx)
 	}
 
-	if !s.budget.TryAdmit() {
-		s.discarded.Events++
-		s.discarded.Bytes += int64(len(ev.Payload))
-
-		return event.Event{}, io.EOF
-	}
 	return ev, nil
 }

@@ -11,11 +11,11 @@ import (
 	transport "github.com/cucccumba/eventchaos/internal/transport/websocket"
 )
 
-type failingReader struct {
+type stubReader struct {
 	err error
 }
 
-func (r failingReader) Next(
+func (r stubReader) Next(
 	ctx context.Context,
 ) (event.Event, error) {
 	return event.Event{}, r.err
@@ -23,7 +23,7 @@ func (r failingReader) Next(
 
 func TestDirectionSourcePreservesEOF(t *testing.T) {
 	source := newDirectionSource(
-		failingReader{
+		stubReader{
 			err: io.EOF,
 		},
 		NewEventBudget(0, 0),
@@ -114,5 +114,33 @@ func TestDirectionSinkCancellation(t *testing.T) {
 			"expected context cancellation, got %v",
 			err,
 		)
+	}
+}
+
+func TestDirectionSourceReadDoesNotConsumeBudget(t *testing.T) {
+	budget := NewEventBudget(1, 0)
+	source := newDirectionSource(stubReader{}, budget)
+
+	for range 2 {
+		if _, err := source.Next(t.Context()); err != nil {
+			t.Fatalf("read before admission failed: %v", err)
+		}
+	}
+	if !budget.TryAdmit() {
+		t.Fatal("reads consumed the only input slot")
+	}
+}
+
+func TestDirectionSourceAdmissionConsumesBudget(t *testing.T) {
+	source := newDirectionSource(stubReader{}, NewEventBudget(1, 0))
+
+	if !source.TryAdmit() {
+		t.Fatal("expected the first admission to succeed")
+	}
+	if source.TryAdmit() {
+		t.Fatal("expected the exhausted budget to reject admission")
+	}
+	if _, err := source.Next(t.Context()); err != io.EOF {
+		t.Fatalf("expected EOF after admission exhausted the budget, got %v", err)
 	}
 }

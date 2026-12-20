@@ -88,6 +88,8 @@ func (e *Engine) RunWithLimits(
 	source, ok := e.source.(InterruptibleSource)
 	interruptible := ok && source.SupportsInterruptibleRead()
 
+	admission, hasAdmission := e.source.(AdmissionSource)
+
 	for {
 		if ctx.Err() != nil {
 			return stats, context.Cause(ctx)
@@ -140,6 +142,11 @@ func (e *Engine) RunWithLimits(
 		if ctx.Err() != nil {
 			stats.discardReadResult(result)
 			return stats, context.Cause(ctx)
+		}
+
+		if hasAdmission && !admission.TryAdmit() {
+			stats.discardReadResult(result)
+			break
 		}
 
 		stats.InputEvents++

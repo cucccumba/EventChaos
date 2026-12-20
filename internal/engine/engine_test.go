@@ -572,3 +572,81 @@ func TestEngineTimedFlushMaxDuration(t *testing.T) {
 		}
 	})
 }
+
+type engineAdmissionTestSource struct {
+	Source
+	accepted int
+	calls    int
+}
+
+func (s *engineAdmissionTestSource) TryAdmit() bool {
+	s.calls++
+	return s.calls <= s.accepted
+}
+
+func TestEngineAdmissionAccepted(t *testing.T) {
+	input := &engineTestSource{ids: []string{"accepted"}, end: io.EOF}
+	source := &engineAdmissionTestSource{Source: input, accepted: 1}
+	checkEnginePassThrough(t, source, input.ids)
+	if source.calls != 1 {
+		t.Fatalf("got %d admission calls, want 1", source.calls)
+	}
+}
+
+func TestEngineWithoutAdmissionSource(t *testing.T) {
+	source := &engineTestSource{ids: []string{"one", "two"}, end: io.EOF}
+	checkEnginePassThrough(t, source, source.ids)
+}
+
+func checkEnginePassThrough(t *testing.T, source Source, want []string) {
+	t.Helper()
+	var ids []string
+	sink := engineTestSink(func(e event.Event) error {
+		ids = append(ids, e.ID)
+		return nil
+	})
+	stats, err := New(source, NewPipeline(), sink).Run(t.Context())
+	if err != nil || !slices.Equal(ids, want) || stats.InputEvents != uint64(len(want)) ||
+		stats.PublishedEvents != uint64(len(want)) || stats.DiscardedReadEvents != 0 ||
+		stats.TerminationReason != SourceExhausted {
+		t.Fatalf("published %v, stats %+v, error %v", ids, stats, err)
+	}
+}
+
+func TestEngineAdmissionRejected(t *testing.T) {
+	input := &engineTestSource{ids: []string{"buffered", "rejected", "unread"}, end: io.EOF}
+	source := &engineAdmissionTestSource{Source: input, accepted: 1}
+	var ids []string
+	sink := engineTestSink(func(e event.Event) error {
+		ids = append(ids, e.ID)
+		return nil
+	})
+	stats, err := New(source, NewPipeline(testReorderWindow(t, 5, time.Hour)), sink).Run(t.Context())
+	if err != nil || source.calls != 2 || input.reads != 2 || !slices.Equal(ids, []string{"buffered"}) ||
+		stats.InputEvents != 1 || stats.PublishedEvents != 1 || stats.DiscardedReadEvents != 1 {
+		t.Fatalf("admissions %d, reads %d, published %v, stats %+v, error %v", source.calls, input.reads, ids, stats, err)
+	}
+}
+
+func TestEngineAdmissionAfterFlushDue(t *testing.T) {
+	stage := &pipelineTestTimedStage{}
+	stage.flushDue = func(time.Time) ([]event.Event, error) {
+		return []event.Event{{ID: "due"}}, nil
+	}
+	input := interruptibleTestSource{next: func(context.Context) (event.Event, error) {
+		stage.active, stage.deadline = true, time.Now()
+		return event.Event{Payload: []byte("read")}, nil
+	}}
+	source := &engineAdmissionTestSource{Source: input, accepted: 1}
+	sink := engineTestSink(func(e event.Event) error {
+		if e.ID != "due" {
+			t.Errorf("published %q, want due", e.ID)
+		}
+		return nil
+	})
+	stats, err := New(source, NewPipeline(stage), sink).RunWithLimits(t.Context(), EventLimits{MaxPublishedEvents: 1})
+	if err != nil || source.calls != 0 || stats.InputEvents != 0 || stats.DiscardedReadEvents != 1 ||
+		stats.DiscardedReadBytes != 4 || stats.PublishedEvents != 1 || stats.TerminationReason != MaxPublishedEvents {
+		t.Fatalf("admissions %d, stats %+v, error %v", source.calls, stats, err)
+	}
+}

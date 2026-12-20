@@ -18,6 +18,12 @@ type InterruptibleSource interface {
 	SupportsInterruptibleRead() bool
 }
 
+type AdmissionSource interface {
+	Source
+
+	TryAdmit() bool
+}
+
 type Transformer interface {
 	Name() string
 
