@@ -15,6 +15,7 @@ import (
 
 	ws "github.com/coder/websocket"
 
+	"github.com/cucccumba/eventchaos/internal/matcher"
 	transport "github.com/cucccumba/eventchaos/internal/transport/websocket"
 )
 
@@ -410,9 +411,7 @@ func TestSourceInitializationPreservesPendingEvents(t *testing.T) {
 						Type:    ws.MessageText,
 						Payload: []byte("subscribe"),
 					},
-					Matcher: transport.ExactMatcher{
-						Expected: []byte("ack"),
-					},
+					Matcher:         transport.PayloadMatcherAdapter{Matcher: matcher.ExactMatcher{Expected: []byte("ack")}},
 					ResponseTimeout: time.Second,
 				},
 			},
@@ -478,20 +477,20 @@ func checkMatch(t *testing.T, matcher transport.ResponseMatcher, kind ws.Message
 }
 
 func TestExactMatcher(t *testing.T) {
-	m := transport.ExactMatcher{Expected: []byte("ack")}
+	m := transport.PayloadMatcherAdapter{Matcher: matcher.ExactMatcher{Expected: []byte("ack")}}
 	checkMatch(t, m, ws.MessageText, "ack", true)
 	checkMatch(t, m, ws.MessageBinary, "ack", true)
 	checkMatch(t, m, ws.MessageText, "acknowledged", false)
 }
 
 func TestContainsMatcher(t *testing.T) {
-	m := transport.ContainsMatcher{Expected: []byte("ack")}
+	m := transport.PayloadMatcherAdapter{Matcher: matcher.ContainsMatcher{Expected: []byte("ack")}}
 	checkMatch(t, m, ws.MessageBinary, "server acknowledged", true)
 	checkMatch(t, m, ws.MessageText, "server ready", false)
 }
 
 func TestRegexMatcher(t *testing.T) {
-	m := transport.RegexMatcher{Pattern: regexp.MustCompile("^ack-[0-9]+$")}
+	m := transport.PayloadMatcherAdapter{Matcher: matcher.RegexMatcher{Pattern: regexp.MustCompile("^ack-[0-9]+$")}, TextOnly: true}
 	checkMatch(t, m, ws.MessageText, "ack-123", true)
 	checkMatch(t, m, ws.MessageText, "ack-x", false)
 	checkMatch(t, m, ws.MessageBinary, "ack-123", false)
@@ -526,7 +525,7 @@ func initializationOptions() transport.InitializationOptions {
 	return transport.InitializationOptions{
 		Steps: []transport.InitializationStep{{
 			Message:         transport.InitialMessage{Type: ws.MessageText, Payload: []byte("subscribe")},
-			Matcher:         transport.ExactMatcher{Expected: []byte("ack")},
+			Matcher:         transport.PayloadMatcherAdapter{Matcher: matcher.ExactMatcher{Expected: []byte("ack")}},
 			ResponseTimeout: time.Second,
 		}},
 		MaxPendingEvents: 2, MaxPendingBytes: 32,
@@ -542,8 +541,12 @@ func TestInitializationValidation(t *testing.T) {
 		{"timeout", func(o *transport.InitializationOptions) { o.Steps[0].ResponseTimeout = 0 }},
 		{"event limit", func(o *transport.InitializationOptions) { o.MaxPendingEvents = 0 }},
 		{"byte limit", func(o *transport.InitializationOptions) { o.MaxPendingBytes = -1 }},
-		{"empty substring", func(o *transport.InitializationOptions) { o.Steps[0].Matcher = transport.ContainsMatcher{} }},
-		{"nil regex", func(o *transport.InitializationOptions) { o.Steps[0].Matcher = transport.RegexMatcher{} }},
+		{"empty substring", func(o *transport.InitializationOptions) {
+			o.Steps[0].Matcher = transport.PayloadMatcherAdapter{Matcher: matcher.ContainsMatcher{}}
+		}},
+		{"nil regex", func(o *transport.InitializationOptions) {
+			o.Steps[0].Matcher = transport.PayloadMatcherAdapter{Matcher: matcher.RegexMatcher{}, TextOnly: true}
+		}},
 		{"missing JSON conditions", func(o *transport.InitializationOptions) { o.Steps[0].Matcher = transport.JSONMatcher{} }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

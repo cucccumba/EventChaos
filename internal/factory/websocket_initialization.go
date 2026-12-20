@@ -7,6 +7,7 @@ import (
 
 	ws "github.com/coder/websocket"
 
+	"github.com/cucccumba/eventchaos/internal/matcher"
 	config "github.com/cucccumba/eventchaos/internal/scenario/websocket"
 	transport "github.com/cucccumba/eventchaos/internal/transport/websocket"
 )
@@ -93,13 +94,17 @@ func buildResponseMatcher(
 		return nil, nil
 
 	case config.ExactMatcherConfig:
-		return transport.ExactMatcher{
-			Expected: bytes.Clone(c.Expected),
+		return transport.PayloadMatcherAdapter{
+			Matcher: matcher.ExactMatcher{
+				Expected: bytes.Clone(c.Expected),
+			},
 		}, nil
 
 	case config.ContainsMatcherConfig:
-		return transport.ContainsMatcher{
-			Expected: bytes.Clone(c.Expected),
+		return transport.PayloadMatcherAdapter{
+			Matcher: matcher.ContainsMatcher{
+				Expected: bytes.Clone(c.Expected),
+			},
 		}, nil
 
 	case config.RegexMatcherConfig:
@@ -110,8 +115,11 @@ func buildResponseMatcher(
 			)
 		}
 
-		return transport.RegexMatcher{
-			Pattern: pattern,
+		return transport.PayloadMatcherAdapter{
+			Matcher: matcher.RegexMatcher{
+				Pattern: pattern,
+			},
+			TextOnly: true,
 		}, nil
 
 	case config.JSONMatcherConfig:

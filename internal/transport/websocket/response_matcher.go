@@ -1,11 +1,10 @@
 package websocket
 
 import (
-	"bytes"
 	"fmt"
-	"regexp"
 
 	ws "github.com/coder/websocket"
+	"github.com/cucccumba/eventchaos/internal/matcher"
 )
 
 type ResponseMatcher interface {
@@ -17,59 +16,25 @@ type ResponseMatcher interface {
 	) (bool, error)
 }
 
-type ExactMatcher struct {
-	Expected []byte
+type PayloadMatcherAdapter struct {
+	Matcher  matcher.PayloadMatcher
+	TextOnly bool
 }
 
-func (m ExactMatcher) Validate() error {
-	return nil
-}
-
-func (m ExactMatcher) Match(
-	_ ws.MessageType,
-	payload []byte,
-) (bool, error) {
-	return bytes.Equal(payload, m.Expected), nil
-}
-
-type ContainsMatcher struct {
-	Expected []byte
-}
-
-func (m ContainsMatcher) Validate() error {
-	if len(m.Expected) == 0 {
-		return fmt.Errorf("contains pattern must not be empty")
+func (m PayloadMatcherAdapter) Validate() error {
+	if m.Matcher == nil {
+		return fmt.Errorf("Matcher must not be nil")
 	}
-
-	return nil
+	return m.Matcher.Validate()
 }
 
-func (m ContainsMatcher) Match(
-	_ ws.MessageType,
-	payload []byte,
-) (bool, error) {
-	return bytes.Contains(payload, m.Expected), nil
-}
-
-type RegexMatcher struct {
-	Pattern *regexp.Regexp
-}
-
-func (m RegexMatcher) Validate() error {
-	if m.Pattern == nil {
-		return fmt.Errorf("regex pattern must not be nil")
-	}
-
-	return nil
-}
-
-func (m RegexMatcher) Match(
+func (m PayloadMatcherAdapter) Match(
 	messageType ws.MessageType,
 	payload []byte,
 ) (bool, error) {
-	if messageType != ws.MessageText {
+	if m.TextOnly && messageType != ws.MessageText {
 		return false, nil
 	}
 
-	return m.Pattern.Match(payload), nil
+	return m.Matcher.Match(payload), nil
 }

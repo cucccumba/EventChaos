@@ -8,6 +8,7 @@ import (
 	"time"
 
 	ws "github.com/coder/websocket"
+	"github.com/cucccumba/eventchaos/internal/matcher"
 	config "github.com/cucccumba/eventchaos/internal/scenario/websocket"
 	transport "github.com/cucccumba/eventchaos/internal/transport/websocket"
 )
@@ -24,11 +25,11 @@ func TestBuildWebSocketInitialization(t *testing.T) {
 		wantMatcher transport.ResponseMatcher
 	}{
 		{"exact", config.MessageText, ws.MessageText, "hello",
-			config.ExactMatcherConfig{Expected: exact}, transport.ExactMatcher{Expected: []byte("ready")}},
+			config.ExactMatcherConfig{Expected: exact}, transport.PayloadMatcherAdapter{Matcher: matcher.ExactMatcher{Expected: []byte("ready")}}},
 		{"contains", config.MessageBinary, ws.MessageBinary, "\x00\xff",
-			config.ContainsMatcherConfig{Expected: contains}, transport.ContainsMatcher{Expected: []byte("ack")}},
+			config.ContainsMatcherConfig{Expected: contains}, transport.PayloadMatcherAdapter{Matcher: matcher.ContainsMatcher{Expected: []byte("ack")}}},
 		{"regex", config.MessageText, ws.MessageText, "start",
-			config.RegexMatcherConfig{Pattern: "^ok$"}, transport.RegexMatcher{Pattern: regexp.MustCompile("^ok$")}},
+			config.RegexMatcherConfig{Pattern: "^ok$"}, transport.PayloadMatcherAdapter{Matcher: matcher.RegexMatcher{Pattern: regexp.MustCompile("^ok$")}, TextOnly: true}},
 		{"json", config.MessageText, ws.MessageText, "subscribe",
 			config.JSONMatcherConfig{
 				MatchConditions:  []config.JSONConditionConfig{{Path: "ok", Expected: match}},
