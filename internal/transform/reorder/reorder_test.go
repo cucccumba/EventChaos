@@ -79,6 +79,148 @@ func TestWindowBoundaries(t *testing.T) {
 	}
 }
 
+const testFlushTimeout = 500 * time.Millisecond
+
+func newTimedTransformer(t *testing.T, timeout time.Duration) (*Transformer, *time.Time) {
+	t.Helper()
+	now := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	tr, err := NewWithFlushTimeout(5, 42, timeout)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tr.now = func() time.Time { return now }
+	return tr, &now
+}
+
+func checkDeadline(t *testing.T, tr *Transformer, want time.Time) {
+	t.Helper()
+	got, ok := tr.NextFlushAt()
+	if !got.Equal(want) || ok != !want.IsZero() {
+		t.Fatalf("NextFlushAt() = (%v, %t), want (%v, %t)", got, ok, want, !want.IsZero())
+	}
+}
+
+func flushDue(t *testing.T, tr *Transformer, now time.Time) []event.Event {
+	t.Helper()
+	out, err := tr.FlushDue(context.Background(), now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
+func TestNextFlushAtEmptyBuffer(t *testing.T) {
+	tr, _ := newTimedTransformer(t, testFlushTimeout)
+	checkDeadline(t, tr, time.Time{})
+}
+
+func TestNextFlushAtDisabled(t *testing.T) {
+	tr, _ := newTimedTransformer(t, 0)
+	apply(t, tr, 0)
+	checkDeadline(t, tr, time.Time{})
+}
+
+func TestNextFlushAtFirstEvent(t *testing.T) {
+	tr, now := newTimedTransformer(t, testFlushTimeout)
+	*now = now.Add(time.Second)
+	apply(t, tr, 0)
+	checkDeadline(t, tr, now.Add(testFlushTimeout))
+}
+
+func TestNextFlushAtUnchanged(t *testing.T) {
+	tr, now := newTimedTransformer(t, testFlushTimeout)
+	apply(t, tr, 0)
+	want := now.Add(testFlushTimeout)
+	*now = now.Add(testFlushTimeout / 2)
+	apply(t, tr, 1)
+	checkDeadline(t, tr, want)
+}
+
+func TestFlushDueBeforeDeadline(t *testing.T) {
+	tr, now := newTimedTransformer(t, testFlushTimeout)
+	apply(t, tr, 0)
+	deadline := now.Add(testFlushTimeout)
+	*now = deadline.Add(-time.Nanosecond)
+	checkWindow(t, flushDue(t, tr, *now), 0, 0)
+	checkDeadline(t, tr, deadline)
+	checkWindow(t, flush(t, tr), 0, 1)
+}
+
+func TestFlushDueAtDeadline(t *testing.T) {
+	tr, now := newTimedTransformer(t, testFlushTimeout)
+	apply(t, tr, 0)
+	apply(t, tr, 1)
+	*now = now.Add(testFlushTimeout)
+	checkWindow(t, flushDue(t, tr, *now), 0, 2)
+}
+
+func TestFlushDueAfterDeadline(t *testing.T) {
+	tr, now := newTimedTransformer(t, testFlushTimeout)
+	apply(t, tr, 0)
+	*now = now.Add(testFlushTimeout + time.Nanosecond)
+	checkWindow(t, flushDue(t, tr, *now), 0, 1)
+}
+
+func TestFlushDueCanceledContext(t *testing.T) {
+	tr, now := newTimedTransformer(t, testFlushTimeout)
+	apply(t, tr, 0)
+	*now = now.Add(testFlushTimeout)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	out, err := tr.FlushDue(ctx, *now)
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("FlushDue() error = %v, want context.Canceled", err)
+	}
+	checkWindow(t, out, 0, 0)
+	checkDeadline(t, tr, *now)
+	checkWindow(t, flushDue(t, tr, *now), 0, 1)
+}
+
+func TestFlushDueResetsDeadline(t *testing.T) {
+	tr, now := newTimedTransformer(t, testFlushTimeout)
+	apply(t, tr, 0)
+	*now = now.Add(testFlushTimeout)
+	checkDeadline(t, tr, *now)
+	checkWindow(t, flushDue(t, tr, *now), 0, 1)
+	checkDeadline(t, tr, time.Time{})
+	checkWindow(t, flushDue(t, tr, *now), 0, 0)
+}
+
+func TestFullWindowResetsDeadline(t *testing.T) {
+	tr, now := newTimedTransformer(t, testFlushTimeout)
+	for i := 0; i < 4; i++ {
+		checkWindow(t, apply(t, tr, i), 0, 0)
+	}
+	checkDeadline(t, tr, now.Add(testFlushTimeout))
+	checkWindow(t, apply(t, tr, 4), 0, 5)
+	checkDeadline(t, tr, time.Time{})
+}
+
+func TestFlushResetsDeadline(t *testing.T) {
+	tr, now := newTimedTransformer(t, testFlushTimeout)
+	apply(t, tr, 0)
+	checkDeadline(t, tr, now.Add(testFlushTimeout))
+	checkWindow(t, flush(t, tr), 0, 1)
+	checkDeadline(t, tr, time.Time{})
+}
+
+func TestNextWindowDeadline(t *testing.T) {
+	tr, now := newTimedTransformer(t, testFlushTimeout)
+	apply(t, tr, 0)
+	checkDeadline(t, tr, now.Add(testFlushTimeout))
+	*now = now.Add(testFlushTimeout)
+	checkWindow(t, flushDue(t, tr, *now), 0, 1)
+	*now = now.Add(time.Second)
+	apply(t, tr, 1)
+	checkDeadline(t, tr, now.Add(testFlushTimeout))
+}
+
+func TestNegativeFlushTimeout(t *testing.T) {
+	if _, err := NewWithFlushTimeout(5, 42, -time.Nanosecond); err == nil {
+		t.Fatal("NewWithFlushTimeout accepted a negative timeout")
+	}
+}
+
 func TestFlushAndRetainedResults(t *testing.T) {
 	tr := newTransformer(t, 3)
 	checkWindow(t, flush(t, tr), 0, 0)
