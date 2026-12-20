@@ -8,6 +8,7 @@ import (
 	"testing/synctest"
 	"time"
 
+	ws "github.com/coder/websocket"
 	"github.com/cucccumba/eventchaos/internal/event"
 	transport "github.com/cucccumba/eventchaos/internal/transport/websocket"
 )
@@ -20,6 +21,17 @@ func (r stubReader) Next(
 	ctx context.Context,
 ) (event.Event, error) {
 	return event.Event{}, r.err
+}
+
+func TestDirectionSourceNormalCloseReturnsEOF(t *testing.T) {
+	closeErr := ws.CloseError{Code: ws.StatusNormalClosure, Reason: "finished"}
+	source := newDirectionSource(stubReader{err: closeErr}, NewEventBudget(0, 0))
+	if _, err := source.Next(t.Context()); err != io.EOF {
+		t.Fatalf("Next() error = %v, want EOF", err)
+	}
+	if !errors.Is(source.normalClose, closeErr) {
+		t.Fatalf("normal close = %v, want %v", source.normalClose, closeErr)
+	}
 }
 
 func TestDirectionSourcePreservesEOF(t *testing.T) {

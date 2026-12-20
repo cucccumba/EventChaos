@@ -5,15 +5,17 @@ import (
 	"errors"
 	"io"
 
+	ws "github.com/coder/websocket"
 	"github.com/cucccumba/eventchaos/internal/engine"
 	"github.com/cucccumba/eventchaos/internal/event"
 	transport "github.com/cucccumba/eventchaos/internal/transport/websocket"
 )
 
 type directionSource struct {
-	reader    engine.Source
-	budget    *EventBudget
-	discarded transport.BufferStats
+	reader      engine.Source
+	budget      *EventBudget
+	discarded   transport.BufferStats
+	normalClose error
 }
 
 var _ engine.Source = (*directionSource)(nil)
@@ -67,6 +69,11 @@ func (s *directionSource) Next(
 		if ctx.Err() != nil &&
 			errors.Is(err, context.Cause(ctx)) {
 			return event.Event{}, err
+		}
+
+		if ws.CloseStatus(err) == ws.StatusNormalClosure {
+			s.normalClose = err
+			return event.Event{}, io.EOF
 		}
 
 		return event.Event{}, &OperationError{

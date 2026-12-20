@@ -3,6 +3,7 @@ package websocket
 import (
 	"context"
 	"errors"
+	"slices"
 	"testing"
 	"time"
 
@@ -17,8 +18,10 @@ import (
 
 // gatedPassthrough holds the first event until the test releases it.
 type gatedPassthrough struct {
-	started chan context.Context
-	release chan struct{}
+	started    chan context.Context
+	release    chan struct{}
+	flush      func(context.Context) error
+	flushCalls int
 }
 
 func newGatedPassthrough() *gatedPassthrough {
@@ -30,7 +33,11 @@ func newGatedPassthrough() *gatedPassthrough {
 
 func (*gatedPassthrough) Name() string { return "gated-passthrough" }
 
-func (*gatedPassthrough) Flush(context.Context) ([]event.Event, error) {
+func (g *gatedPassthrough) Flush(ctx context.Context) ([]event.Event, error) {
+	g.flushCalls++
+	if g.flush != nil {
+		return nil, g.flush(ctx)
+	}
 	return nil, errors.New("unexpected flush during shutdown")
 }
 
@@ -61,6 +68,7 @@ func TestProxyNormalCloseDrainsReadBuffer(t *testing.T) {
 			ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 			defer cancel()
 			forward, reverse := newGatedPassthrough(), newGatedPassthrough()
+			forward.flush = func(context.Context) error { return nil }
 			client, peer, done := newChaosProxy(t, ctx, func(o *Options) {
 				if direction == DownstreamToUpstream {
 					o.DownstreamToUpstream.TransformerFactory = forward.factory
@@ -107,6 +115,9 @@ func TestProxyNormalCloseDrainsReadBuffer(t *testing.T) {
 
 			select {
 			case result := <-done:
+				if forward.flushCalls != 1 || reverse.flushCalls != 0 {
+					t.Fatalf("forward/reverse flush calls = %d/%d, want 1/0", forward.flushCalls, reverse.flushCalls)
+				}
 				term := result.stats.Termination
 				if result.err != nil || !term.IsNormal() || term.Direction != direction {
 					t.Fatalf("unexpected termination %+v, err %v", term, result.err)
@@ -125,6 +136,111 @@ func TestProxyNormalCloseDrainsReadBuffer(t *testing.T) {
 				t.Fatal("proxy did not stop")
 			}
 		})
+	}
+}
+
+func closeNormally(t *testing.T, conn *ws.Conn) {
+	t.Helper()
+	if err := conn.Close(ws.StatusNormalClosure, ""); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func awaitCloseResult(t *testing.T, ctx context.Context, done <-chan proxyRunResult) proxyRunResult {
+	t.Helper()
+	select {
+	case result := <-done:
+		return result
+	case <-ctx.Done():
+		t.Fatal("proxy did not finish after normal close")
+		return proxyRunResult{}
+	}
+}
+
+func TestProxyNormalCloseFlushesReorderBuffer(t *testing.T) {
+	for _, direction := range []Direction{DownstreamToUpstream, UpstreamToDownstream} {
+		t.Run(string(direction), func(t *testing.T) {
+			ctx := limitTestContext(t)
+			client, peer, done := newChaosProxy(t, ctx, bufferBothDirections)
+			sender, receiver := client, peer
+			if direction == UpstreamToDownstream {
+				sender, receiver = peer, client
+			}
+			want := []string{"first", "second"}
+			for _, msg := range want {
+				writeMessage(t, ctx, sender, ws.MessageText, []byte(msg))
+			}
+			closeNormally(t, sender)
+			got := readPayloads(t, ctx, receiver, len(want))
+			slices.Sort(got)
+			if !slices.Equal(got, want) {
+				t.Fatalf("flushed messages = %v, want %v", got, want)
+			}
+			if _, _, err := receiver.Read(ctx); ws.CloseStatus(err) != ws.StatusNormalClosure {
+				t.Fatalf("expected normal close after flush, got %v", err)
+			}
+			result := awaitCloseResult(t, ctx, done)
+			term := result.stats.Termination
+			if result.err != nil || term.Reason != TerminationNormalClose || term.Direction != direction {
+				t.Fatalf("unexpected termination %+v, err %v", term, result.err)
+			}
+		})
+	}
+}
+
+func TestProxyNormalCloseFlushTimeout(t *testing.T) {
+	ctx := limitTestContext(t)
+	gate := newGatedPassthrough()
+	gate.flush = func(ctx context.Context) error {
+		<-ctx.Done()
+		return context.Cause(ctx)
+	}
+	client, _, done := newChaosProxy(t, ctx, func(o *Options) {
+		o.DrainTimeout = 50 * time.Millisecond
+		o.DownstreamToUpstream.TransformerFactory = gate.factory
+	})
+	closeNormally(t, client)
+	result := awaitCloseResult(t, ctx, done)
+	term := result.stats.Termination
+	if gate.flushCalls != 1 || !errors.Is(result.err, context.DeadlineExceeded) ||
+		term.Reason != TerminationDrainTimeout || term.Operation != OperationDrain || term.Endpoint != EndpointDownstream {
+		t.Fatalf("flush calls = %d, termination %+v, err %v", gate.flushCalls, term, result.err)
+	}
+}
+
+func TestProxyNormalCloseFlushRespectsPublishedLimit(t *testing.T) {
+	ctx := limitTestContext(t)
+	client, peer, done := newLimitedChaosProxy(t, ctx, bufferBothDirections, 0, 1)
+	writeMessage(t, ctx, client, ws.MessageText, []byte("first"))
+	writeMessage(t, ctx, client, ws.MessageText, []byte("second"))
+	closeNormally(t, client)
+	got := readPayloads(t, ctx, peer, 1)[0]
+	if got != "first" && got != "second" {
+		t.Fatalf("unexpected flushed message %q", got)
+	}
+	stats := awaitLimit(t, ctx, done, TerminationMaxPublishedEvents)
+	if _, payload, err := peer.Read(ctx); err == nil {
+		t.Fatalf("received extra message after publication limit: %q", payload)
+	}
+	if stats.TotalInputEvents() != 2 || stats.TotalPublishedEvents() != 1 {
+		t.Fatalf("input = %d, published = %d", stats.TotalInputEvents(), stats.TotalPublishedEvents())
+	}
+}
+
+func TestProxyNormalCloseFlushFailure(t *testing.T) {
+	ctx := limitTestContext(t)
+	wantErr := errors.New("flush failed")
+	gate := newGatedPassthrough()
+	gate.flush = func(context.Context) error { return wantErr }
+	client, _, done := newChaosProxy(t, ctx, func(o *Options) {
+		o.DownstreamToUpstream.TransformerFactory = gate.factory
+	})
+	closeNormally(t, client)
+	result := awaitCloseResult(t, ctx, done)
+	term := result.stats.Termination
+	if !errors.Is(result.err, wantErr) || term.Reason != TerminationTransformerFailure ||
+		term.Operation != OperationTransform || term.Direction != DownstreamToUpstream {
+		t.Fatalf("unexpected termination %+v, err %v", term, result.err)
 	}
 }
 
