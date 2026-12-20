@@ -12,6 +12,12 @@ type Source interface {
 	Next(ctx context.Context) (event.Event, error)
 }
 
+type InterruptibleSource interface {
+	Source
+
+	SupportsInterruptibleRead() bool
+}
+
 type Transformer interface {
 	Name() string
 

@@ -70,6 +70,10 @@ func New(
 	return source, nil
 }
 
+func (s *Source) SupportsInterruptibleRead() bool {
+	return true
+}
+
 func (s *Source) connect(ctx context.Context) error {
 	dialCtx, cancelDial := withOptionalTimeout(
 		ctx,
