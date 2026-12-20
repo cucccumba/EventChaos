@@ -73,13 +73,15 @@ func (e *Engine) RunWithLimits(
 	}
 
 	var timer flushTimer
-	defer timer.Stop()
-
 	var reader *sourceReader
 
 	defer func() {
+		timer.Stop()
+
 		if reader != nil {
-			reader.stop()
+			if result, ok := reader.stop(); ok {
+				stats.discardReadResult(result)
+			}
 		}
 	}()
 
@@ -118,6 +120,7 @@ func (e *Engine) RunWithLimits(
 		}
 
 		if ctx.Err() != nil {
+			stats.discardReadResult(result)
 			return stats, context.Cause(ctx)
 		}
 
@@ -130,6 +133,7 @@ func (e *Engine) RunWithLimits(
 		}
 
 		if err := e.flushReady(ctx, emit); err != nil {
+			stats.discardReadResult(result)
 			return stats, err
 		}
 

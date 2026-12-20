@@ -62,7 +62,15 @@ func (r *sourceReader) run(
 	}
 }
 
-func (r *sourceReader) stop() {
+func (r *sourceReader) stop() (readResult, bool) {
 	r.cancel()
 	<-r.done
+
+	select {
+	case result := <-r.results:
+		return result, true
+
+	default:
+		return readResult{}, false
+	}
 }
