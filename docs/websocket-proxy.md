@@ -391,6 +391,16 @@ not guaranteed to be reproducible across executions.
 See [Declarative Scenarios](scenarios.md#execution-limits)
 for configuration details.
 
+## Time-based flushing
+
+Each proxy direction supports independent time-based flushing of reorder buffers.
+
+When flush_timeout is configured, incomplete reorder windows can be released without waiting for additional incoming messages.
+
+Each direction maintains its own buffer and flush deadline. A timeout in one direction does not trigger flushing in the opposite direction.
+
+Time-based flushing does not change the proxy shutdown policy. Pending transformer output is not guaranteed to be published during session termination.
+
 ## Shutdown Behavior
 
 When a peer sends normal closure code `1000`, the proxy attempts to finish processing messages received from that peer within the configured drain timeout.

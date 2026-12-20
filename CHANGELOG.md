@@ -13,12 +13,17 @@ All notable changes to EventChaos will be documented in this file.
 - Graceful input-limit shutdown and pipeline flushing.
 - Unified execution termination reasons in JSON reports.
 - Execution limit unit and integration tests.
+- Optional time-based flushing of incomplete reorder windows.
+- Asynchronous deadline-aware event reading.
+- Independent flush timers for bidirectional WebSocket proxy pipelines.
+- Configurable flush_timeout in declarative YAML scenarios.
 
 ### Changed
 
 - Scenario duration limits include transport initialization
   and downstream client acceptance.
 - Successful execution-limit completion returns exit code `0`.
+- Proxy discarded-read metrics now include events discarded before pipeline admission.
 
 ### Compatibility
 
@@ -28,6 +33,7 @@ All notable changes to EventChaos will be documented in this file.
   are preserved.
 - Added the `termination_reason` field to JSON report schema
   version 1.
+- Legacy EVENTCHAOS_REORDER_FLUSH_TIMEOUT environment configuration.
 
 ## [0.1.0-alpha.3] - 2026-12-16
 

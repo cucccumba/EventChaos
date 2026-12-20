@@ -135,6 +135,7 @@ The window size must be at least 2.
 
 Larger windows allow events to be reordered across greater distances but require more buffering.
 
+
 ### Use cases
 
 - Testing out-of-order event delivery.
@@ -146,16 +147,19 @@ Larger windows allow events to be reordered across greater distances but require
 
 ### Buffering and flushing
 
-The Reorder transformer is stateful.
+An incomplete reorder window is shuffled and released when:
 
-An incomplete window does not produce output until either:
+- The configured window size is reached.
+- The configured `flush_timeout` expires.
+- The pipeline performs a final flush.
 
-- Enough events arrive to complete the window.
-- The input stream reaches its end and the pipeline is flushed.
+The flush timeout starts when the first event enters an empty buffer. Subsequent events do not extend the deadline. After flushing, the next event starts a new timeout.
 
-During normal flushing, buffered events continue through all downstream transformers.
+A timeout of `0s` disables time-based flushing and preserves the original window-based behavior.
 
-If execution is interrupted by cancellation or an error, automatic flushing is not guaranteed. Buffered events are not considered intentionally dropped events.
+The timeout controls when buffered events become eligible for flushing. It does not guarantee a strict delivery latency.
+
+When time-based flushing is enabled, window boundaries may depend on event arrival timing. Identical seeds and input sequences alone do not guarantee identical output ordering.
 
 ### Limitations
 
@@ -163,7 +167,6 @@ If execution is interrupted by cancellation or an error, automatic flushing is n
 - Events cannot move between separate windows.
 - A random shuffle may preserve the original order.
 - An incomplete window may remain buffered until the input stream ends.
-- Time-based flushing is not currently supported.
 - Memory consumption depends on the window size and the size of buffered events.
 
 ### Metrics
