@@ -256,3 +256,72 @@ func TestPipelineDropReorderDuplicateAndDelay(t *testing.T) {
 		t.Errorf("delayed %d events, want 6", got)
 	}
 }
+
+type pipelineTestTimedStage struct {
+	pipelineTestStage
+	deadline time.Time
+	active   bool
+}
+
+func (s *pipelineTestTimedStage) NextFlushAt() (time.Time, bool) {
+	return s.deadline, s.active
+}
+
+func (*pipelineTestTimedStage) FlushDue(context.Context, time.Time) ([]event.Event, error) {
+	return nil, nil
+}
+
+func checkNextFlushAt(t *testing.T, p *Pipeline, want time.Time, active bool) {
+	t.Helper()
+	got, ok := p.NextFlushAt()
+	if ok != active || (active && !got.Equal(want)) {
+		t.Fatalf("NextFlushAt() = (%v, %t), want (%v, %t)", got, ok, want, active)
+	}
+}
+
+func TestPipelineNextFlushAtEmpty(t *testing.T) {
+	checkNextFlushAt(t, NewPipeline(), time.Time{}, false)
+}
+
+func TestPipelineNextFlushAtUntimed(t *testing.T) {
+	checkNextFlushAt(t, NewPipeline(pipelineTestStage{}), time.Time{}, false)
+}
+
+func TestPipelineNextFlushAtInactive(t *testing.T) {
+	stage := &pipelineTestTimedStage{deadline: time.Unix(1, 0)}
+	checkNextFlushAt(t, NewPipeline(stage), time.Time{}, false)
+}
+
+func TestPipelineNextFlushAtSingle(t *testing.T) {
+	want := time.Now().Add(time.Hour)
+	stage := &pipelineTestTimedStage{deadline: want, active: true}
+	checkNextFlushAt(t, NewPipeline(stage), want, true)
+}
+
+func TestPipelineNextFlushAtEarliest(t *testing.T) {
+	want := time.Now().Add(time.Hour)
+	p := NewPipeline(
+		&pipelineTestTimedStage{deadline: want.Add(2 * time.Hour), active: true},
+		&pipelineTestTimedStage{deadline: want, active: true},
+		pipelineTestStage{},
+		&pipelineTestTimedStage{deadline: want.Add(-time.Hour)},
+		&pipelineTestTimedStage{deadline: want.Add(time.Hour), active: true},
+	)
+	checkNextFlushAt(t, p, want, true)
+}
+
+func TestPipelineNextFlushAtOverdue(t *testing.T) {
+	want := time.Unix(1, 0)
+	stage := &pipelineTestTimedStage{deadline: want, active: true}
+	checkNextFlushAt(t, NewPipeline(stage), want, true)
+}
+
+func TestPipelineNextFlushAtChanged(t *testing.T) {
+	stage := &pipelineTestTimedStage{deadline: time.Now().Add(time.Hour), active: true}
+	p := NewPipeline(stage)
+	checkNextFlushAt(t, p, stage.deadline, true)
+	stage.deadline = stage.deadline.Add(time.Minute)
+	checkNextFlushAt(t, p, stage.deadline, true)
+	stage.active = false
+	checkNextFlushAt(t, p, time.Time{}, false)
+}

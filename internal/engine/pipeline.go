@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"time"
 
 	"github.com/cucccumba/eventchaos/internal/event"
 )
@@ -109,6 +110,30 @@ func (p *Pipeline) Flush(
 	}
 
 	return nil
+}
+
+func (p *Pipeline) NextFlushAt() (time.Time, bool) {
+	var earliest time.Time
+	found := false
+
+	for _, transformer := range p.transformers {
+		timed, ok := transformer.(TimedTransformer)
+		if !ok {
+			continue
+		}
+
+		deadline, ok := timed.NextFlushAt()
+		if !ok {
+			continue
+		}
+
+		if !found || deadline.Before(earliest) {
+			earliest = deadline
+			found = true
+		}
+	}
+
+	return earliest, found
 }
 
 func (p *Pipeline) Stats() []TransformerStats {
