@@ -155,7 +155,7 @@ to your `PATH` environment variable.
 Requires Go 1.27.4 or later.
 
 ```bash
-go install github.com/cucccumba/eventchaos/cmd/eventchaos@v0.1.0-alpha.3
+go install github.com/cucccumba/eventchaos/cmd/eventchaos@v0.1.0-alpha.4
 ```
 
 Make sure your Go binary directory is included in `PATH`.
