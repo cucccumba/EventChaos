@@ -34,6 +34,10 @@ type BufferStats struct {
 	Bytes  int64
 }
 
+func (r *Reader) SupportsInterruptibleRead() bool {
+	return true
+}
+
 // DiscardBuffered removes all queued events and returns
 // their number and total payload size.
 //

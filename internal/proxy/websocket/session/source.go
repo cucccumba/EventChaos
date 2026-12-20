@@ -18,6 +18,12 @@ type directionSource struct {
 
 var _ engine.Source = (*directionSource)(nil)
 var _ engine.AdmissionSource = (*directionSource)(nil)
+var _ engine.InterruptibleSource = (*directionSource)(nil)
+
+func (s *directionSource) SupportsInterruptibleRead() bool {
+	reader, ok := s.reader.(engine.InterruptibleSource)
+	return ok && reader.SupportsInterruptibleRead()
+}
 
 func newDirectionSource(
 	reader engine.Source,

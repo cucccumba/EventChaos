@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/cucccumba/eventchaos/internal/event"
@@ -143,4 +144,60 @@ func TestDirectionSourceAdmissionConsumesBudget(t *testing.T) {
 	if _, err := source.Next(t.Context()); err != io.EOF {
 		t.Fatalf("expected EOF after admission exhausted the budget, got %v", err)
 	}
+}
+
+func newInterruptibleTestSource(budget *EventBudget) *directionSource {
+	reader := transport.NewReader(transport.ReadBufferLimits{MaxEvents: 1, MaxBytes: 1024})
+	return newDirectionSource(reader, budget)
+}
+
+func TestDirectionSourceSupportsInterruptibleRead(t *testing.T) {
+	source := newInterruptibleTestSource(NewEventBudget(0, 0))
+	if !source.SupportsInterruptibleRead() {
+		t.Fatal("expected the WebSocket reader to support interruptible reads")
+	}
+}
+
+func TestDirectionSourceDoesNotSupportInterruptibleRead(t *testing.T) {
+	source := newDirectionSource(stubReader{}, NewEventBudget(0, 0))
+	if source.SupportsInterruptibleRead() {
+		t.Fatal("expected a reader with only Next to report no interruptible read support")
+	}
+}
+
+func startBlockedRead(ctx context.Context, source *directionSource) <-chan error {
+	result := make(chan error, 1)
+	go func() {
+		_, err := source.Next(ctx)
+		result <- err
+	}()
+	synctest.Wait()
+	return result
+}
+
+func TestDirectionSourceInterruptedByContext(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		source := newInterruptibleTestSource(NewEventBudget(0, 0))
+		ctx, cancel := context.WithCancelCause(t.Context())
+		defer cancel(nil)
+		result := startBlockedRead(ctx, source)
+		cause := errors.New("session stopped")
+		cancel(cause)
+		if err := <-result; err != cause {
+			t.Fatalf("expected cancellation cause %v, got %v", cause, err)
+		}
+	})
+}
+
+func TestDirectionSourceInterruptedByInputLimit(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		source := newInterruptibleTestSource(NewEventBudget(1, 0))
+		result := startBlockedRead(t.Context(), source)
+		if !source.TryAdmit() {
+			t.Fatal("expected the final input slot to be available")
+		}
+		if err := <-result; err != io.EOF {
+			t.Fatalf("expected EOF from the interrupted read, got %v", err)
+		}
+	})
 }
