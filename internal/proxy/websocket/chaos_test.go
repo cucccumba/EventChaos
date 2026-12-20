@@ -884,3 +884,98 @@ func TestProxyTransformerFailure(t *testing.T) {
 		t.Fatal("connections did not close before deadline")
 	}
 }
+
+func timedReorderFactory(timeout time.Duration) TransformerFactory {
+	return func(seed int64) ([]engine.Transformer, error) {
+		tr, err := reorder.NewWithFlushTimeout(3, seed, timeout)
+		if err != nil {
+			return nil, err
+		}
+		return []engine.Transformer{tr}, nil
+	}
+}
+
+func TestProxyIndependentTimedReorderBuffers(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	const upstreamTimeout = 100 * time.Millisecond
+	client, peer, done := newChaosProxy(t, ctx, func(o *Options) {
+		o.DownstreamToUpstream.TransformerFactory = timedReorderFactory(25 * time.Millisecond)
+		o.UpstreamToDownstream.TransformerFactory = timedReorderFactory(upstreamTimeout)
+	})
+
+	writeMessage(t, ctx, client, ws.MessageText, []byte("A1"))
+	start := time.Now()
+	writeMessage(t, ctx, peer, ws.MessageText, []byte("B1"))
+	assertMessage(t, ctx, peer, ws.MessageText, []byte("A1"))
+	assertMessage(t, ctx, client, ws.MessageText, []byte("B1"))
+	if elapsed := time.Since(start); elapsed < upstreamTimeout {
+		t.Fatalf("B1 arrived after %v, before its %v flush timeout", elapsed, upstreamTimeout)
+	}
+
+	stats := stopChaosProxy(t, cancel, done)
+	for name, direction := range map[string]DirectionStats{
+		"downstream to upstream": stats.DownstreamToUpstream,
+		"upstream to downstream": stats.UpstreamToDownstream,
+	} {
+		s := direction.Stats
+		if s.InputEvents != 1 || s.PublishedEvents != 1 || s.Transformers[0].BufferedEvents != 0 {
+			t.Errorf("%s: unexpected stats %+v", name, s)
+		}
+	}
+}
+
+func TestProxyTimedReorderFlushWithoutNewEvents(t *testing.T) {
+	ctx, cancel := context.WithTimeout(
+		t.Context(),
+		5*time.Second,
+	)
+	defer cancel()
+
+	factory := func(seed int64) ([]engine.Transformer, error) {
+		tr, err := reorder.NewWithFlushTimeout(
+			3,
+			seed,
+			50*time.Millisecond,
+		)
+		if err != nil {
+			return nil, err
+		}
+
+		return []engine.Transformer{tr}, nil
+	}
+
+	client, peer, done := newChaosProxy(
+		t,
+		ctx,
+		func(o *Options) {
+			o.DownstreamToUpstream.TransformerFactory = factory
+		},
+	)
+
+	for _, payload := range []string{"A1", "A2"} {
+		writeMessage(
+			t, ctx, client,
+			ws.MessageText, []byte(payload),
+		)
+
+		assertMessage(
+			t, ctx, peer,
+			ws.MessageText, []byte(payload),
+		)
+	}
+
+	stats := stopChaosProxy(t, cancel, done)
+
+	down := stats.DownstreamToUpstream
+
+	if down.Stats.InputEvents != 2 ||
+		down.Stats.PublishedEvents != 2 ||
+		down.DiscardedReadEvents != 0 {
+		t.Fatalf("unexpected stats: %+v", down)
+	}
+
+	if down.Stats.Transformers[0].BufferedEvents != 0 {
+		t.Fatal("reorder buffer is not empty")
+	}
+}

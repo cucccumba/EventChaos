@@ -185,6 +185,19 @@ func TestProxyMaxInputEvents(t *testing.T) {
 	testSharedLimit(t, 2, 0, session.TerminationMaxInputEvents)
 }
 
+func TestProxyTimedFlushReachesPublishedLimit(t *testing.T) {
+	ctx := limitTestContext(t)
+	client, peer, done := newLimitedChaosProxy(t, ctx, func(o *Options) {
+		o.DownstreamToUpstream.TransformerFactory = timedReorderFactory(50 * time.Millisecond)
+	}, 0, 1)
+	writeMessage(t, ctx, client, ws.MessageText, []byte("A1"))
+	assertMessage(t, ctx, peer, ws.MessageText, []byte("A1"))
+	stats := awaitLimit(t, ctx, done, session.TerminationMaxPublishedEvents)
+	if input, published := stats.TotalInputEvents(), stats.TotalPublishedEvents(); input != 1 || published != 1 {
+		t.Fatalf("input = %d, published = %d, want 1 each", input, published)
+	}
+}
+
 func TestProxyMaxPublishedEvents(t *testing.T) {
 	testSharedLimit(t, 0, 2, session.TerminationMaxPublishedEvents)
 }
