@@ -7,8 +7,11 @@ import (
 )
 
 type Stats struct {
-	InputEvents       uint64
-	PublishedEvents   uint64
+	InputEvents         uint64
+	PublishedEvents     uint64
+	DiscardedReadEvents uint64
+	DiscardedReadBytes  uint64
+
 	Duration          time.Duration
 	Transformers      []TransformerStats
 	TerminationReason TerminationReason
@@ -22,4 +25,13 @@ type TransformerStats struct {
 	FlushErrors  uint64
 
 	metrics.TransformerMetrics
+}
+
+func (s *Stats) discardReadResult(result readResult) {
+	if result.err != nil {
+		return
+	}
+
+	s.DiscardedReadEvents++
+	s.DiscardedReadBytes += uint64(len(result.event.Payload))
 }

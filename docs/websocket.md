@@ -440,8 +440,6 @@ instead of a unidirectional relay.
 - No transparent session restoration.
 - No dynamic credential refresh.
 - No extraction of response values into subsequent initialization steps.
-- No time-based flushing for reorder buffers.
-- No configurable scenario execution limits.
 - Standard output writes raw event payloads followed by a newline. Non-JSON or binary messages are not guaranteed to produce valid JSONL.
 - One downstream WebSocket client per sink lifetime.
 - No downstream reconnection or message replay.

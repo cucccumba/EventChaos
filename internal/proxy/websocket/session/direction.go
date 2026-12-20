@@ -71,6 +71,13 @@ func (d *direction) run(
 
 	d.stats = stats
 
+	if err == nil && d.source.normalClose != nil {
+		err = &OperationError{
+			Operation: OperationRead,
+			Err:       d.source.normalClose,
+		}
+	}
+
 	if err != nil {
 		return &DirectionError{
 			Direction: d.name,

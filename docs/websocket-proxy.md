@@ -391,17 +391,34 @@ not guaranteed to be reproducible across executions.
 See [Declarative Scenarios](scenarios.md#execution-limits)
 for configuration details.
 
+## Time-based flushing
+
+Each proxy direction supports independent time-based flushing of reorder buffers.
+
+When flush_timeout is configured, incomplete reorder windows can be released without waiting for additional incoming messages.
+
+Each direction maintains its own buffer and flush deadline. A timeout in one direction does not trigger flushing in the opposite direction.
+
+Time-based flushing does not change the proxy shutdown policy. Pending transformer output is not guaranteed to be published during session termination.
+
 ## Shutdown Behavior
 
-When a peer sends normal closure code `1000`, the proxy attempts to finish processing messages received from that peer within the configured drain timeout.
+When a peer sends normal closure code `1000`, the proxy
+attempts to complete processing of messages received from
+that peer within the configured drain timeout.
 
-Going-away closure code `1001` is propagated without normal-close draining.
+This includes draining the transport reader queue,
+processing admitted events, and performing a final
+pipeline flush.
 
-Cancellation, transport failures, transformer errors, and explicit proxy closure interrupt forwarding and trigger cleanup.
+The reverse direction is canceled without flushing,
+because its destination connection is no longer available.
 
-The proxy attempts to preserve supported WebSocket close codes when closing the opposite connection. Close reason text is not forwarded.
+All publications during draining and final flushing
+remain subject to the scenario publication limit.
 
-An incomplete reorder window is not automatically flushed on normal peer closure. Reaching the scenario input event limit initiates pipeline flushing while the transport remains available.
+Going-away closure code `1001` is propagated without
+normal-close draining or final pipeline flushing.
 
 ## Reproducibility
 
@@ -458,7 +475,6 @@ Ready-to-use examples are available in `examples/scenarios/websocket/`:
 - No application protocol translation.
 - No dynamic credential refresh.
 - No raw WebSocket frame or TCP packet manipulation.
-- No automatic flushing of incomplete reorder windows on normal peer closure.
 - No concurrent multi-client proxy sessions.
 
 The proxy is intended for controlled testing environments, not as a general-purpose production reverse proxy.

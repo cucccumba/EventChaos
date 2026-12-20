@@ -232,7 +232,7 @@ The same transformer type may appear multiple times. Each instance maintains ind
 |---|---|---|
 | `duplicate` | `probability` | `0.2` |
 | `drop` | `probability` | `0.05` |
-| `reorder` | `window` | `5` |
+| `reorder` | `window`, `flush_timeout` | `5`, `0s` |
 | `sync_delay` | `probability`, `min_delay`, `max_delay` | `0.5`, `100ms`, `500ms` |
 
 See [Transformers](transformers.md) for detailed behavior and constraints.

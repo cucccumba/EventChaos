@@ -12,7 +12,7 @@ func TestLoad(t *testing.T) {
 	for _, key := range []string{
 		"SCENARIO_NAME", "SEED", "SOURCE_TYPE", "SOURCE_PATH", "SOURCE_MAX_EVENT_SIZE",
 		"SINK_TYPE", "DUPLICATE_ENABLED", "DUPLICATE_PROBABILITY", "DROP_ENABLED", "DROP_PROBABILITY",
-		"REORDER_ENABLED", "REORDER_WINDOW",
+		"REORDER_ENABLED", "REORDER_WINDOW", "REORDER_FLUSH_TIMEOUT",
 		"SYNC_DELAY_ENABLED", "SYNC_DELAY_PROBABILITY", "SYNC_DELAY_MIN", "SYNC_DELAY_MAX",
 	} {
 		key = "EVENTCHAOS_" + key
@@ -58,6 +58,7 @@ func TestLoad(t *testing.T) {
 		t.Setenv("EVENTCHAOS_DROP_PROBABILITY", "0")
 		t.Setenv("EVENTCHAOS_REORDER_ENABLED", "false")
 		t.Setenv("EVENTCHAOS_REORDER_WINDOW", "2")
+		t.Setenv("EVENTCHAOS_REORDER_FLUSH_TIMEOUT", "2s")
 		t.Setenv("EVENTCHAOS_SYNC_DELAY_ENABLED", "false")
 		t.Setenv("EVENTCHAOS_SYNC_DELAY_PROBABILITY", "0.25")
 		t.Setenv("EVENTCHAOS_SYNC_DELAY_MIN", "0")
@@ -71,7 +72,7 @@ func TestLoad(t *testing.T) {
 			Source:       SourceConfig{Type: "jsonl", Path: "input.jsonl", MaxEventSize: 1024},
 			Sink:         SinkConfig{Type: "stdout"},
 			Duplicate:    DuplicateConfig{Probability: 1},
-			Reorder:      ReorderConfig{Enabled: false, Window: 2},
+			Reorder:      ReorderConfig{Enabled: false, Window: 2, FlushTimeout: 2 * time.Second},
 			SyncDelay:    SyncDelayConfig{Enabled: false, Probability: 0.25, MinDelay: 0, MaxDelay: 50 * time.Millisecond},
 		})
 	})
@@ -93,6 +94,7 @@ func TestLoad(t *testing.T) {
 		{"REORDER_WINDOW", "1.5", "invalid EVENTCHAOS_REORDER_WINDOW"},
 		{"REORDER_WINDOW", "0", "reorder window must be at least 2"},
 		{"REORDER_WINDOW", "-1", "reorder window must be at least 2"},
+		{"REORDER_FLUSH_TIMEOUT", "-1s", "reorder flush timeout must not be negative"},
 		{"DUPLICATE_PROBABILITY", "invalid", "invalid EVENTCHAOS_DUPLICATE_PROBABILITY"},
 		{"DROP_PROBABILITY", "invalid", "invalid EVENTCHAOS_DROP_PROBABILITY"},
 		{"SOURCE_TYPE", "unknown", "unsupported source type"},

@@ -115,9 +115,10 @@ func buildTransformers(
 	}
 
 	if cfg.Reorder.Enabled {
-		transformer, err := reorder.New(
+		transformer, err := reorder.NewWithFlushTimeout(
 			cfg.Reorder.Window,
 			reorderSeed,
+			cfg.Reorder.FlushTimeout,
 		)
 		if err != nil {
 			return nil, err

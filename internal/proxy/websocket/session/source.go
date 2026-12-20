@@ -5,18 +5,27 @@ import (
 	"errors"
 	"io"
 
+	ws "github.com/coder/websocket"
 	"github.com/cucccumba/eventchaos/internal/engine"
 	"github.com/cucccumba/eventchaos/internal/event"
 	transport "github.com/cucccumba/eventchaos/internal/transport/websocket"
 )
 
 type directionSource struct {
-	reader    engine.Source
-	budget    *EventBudget
-	discarded transport.BufferStats
+	reader      engine.Source
+	budget      *EventBudget
+	discarded   transport.BufferStats
+	normalClose error
 }
 
 var _ engine.Source = (*directionSource)(nil)
+var _ engine.AdmissionSource = (*directionSource)(nil)
+var _ engine.InterruptibleSource = (*directionSource)(nil)
+
+func (s *directionSource) SupportsInterruptibleRead() bool {
+	reader, ok := s.reader.(engine.InterruptibleSource)
+	return ok && reader.SupportsInterruptibleRead()
+}
 
 func newDirectionSource(
 	reader engine.Source,
@@ -26,6 +35,10 @@ func newDirectionSource(
 		reader: reader,
 		budget: budget,
 	}
+}
+
+func (s *directionSource) TryAdmit() bool {
+	return s.budget.TryAdmit()
 }
 
 func (s *directionSource) Next(
@@ -58,6 +71,11 @@ func (s *directionSource) Next(
 			return event.Event{}, err
 		}
 
+		if ws.CloseStatus(err) == ws.StatusNormalClosure {
+			s.normalClose = err
+			return event.Event{}, io.EOF
+		}
+
 		return event.Event{}, &OperationError{
 			Operation: OperationRead,
 			Err:       err,
@@ -71,11 +89,5 @@ func (s *directionSource) Next(
 		return event.Event{}, context.Cause(ctx)
 	}
 
-	if !s.budget.TryAdmit() {
-		s.discarded.Events++
-		s.discarded.Bytes += int64(len(ev.Payload))
-
-		return event.Event{}, io.EOF
-	}
 	return ev, nil
 }

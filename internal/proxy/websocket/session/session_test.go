@@ -33,6 +33,20 @@ func TestNormalCloseAfterInputLimit(t *testing.T) {
 	}
 }
 
+func TestDirectionResultAggregatesDiscarded(t *testing.T) {
+	d := &direction{
+		discarded: transport.BufferStats{Events: 2, Bytes: 200},
+		stats:     engine.Stats{DiscardedReadEvents: 1, DiscardedReadBytes: 100},
+	}
+	buffered := transport.BufferStats{Events: 3, Bytes: 300}
+	want := transport.BufferStats{Events: 6, Bytes: 600}
+	for call := 1; call <= 2; call++ {
+		if got := d.result(buffered).Discarded; got != want {
+			t.Fatalf("result() call %d: Discarded = %+v, want %+v", call, got, want)
+		}
+	}
+}
+
 func TestResultCopiesTransformerStats(t *testing.T) {
 	makeDirection := func(count uint64) *direction {
 		return &direction{stats: engine.Stats{

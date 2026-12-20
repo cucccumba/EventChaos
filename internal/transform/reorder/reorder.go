@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"math/rand"
+	"time"
 
 	"github.com/cucccumba/eventchaos/internal/event"
 	"github.com/cucccumba/eventchaos/internal/metrics"
@@ -14,19 +15,39 @@ type Transformer struct {
 	buffer          []event.Event
 	rng             *rand.Rand
 	reorderedEvents uint64
+
+	flushTimeout time.Duration
+	flushAt      time.Time
+	now          func() time.Time
 }
 
 func New(window int, seed int64) (*Transformer, error) {
+	return NewWithFlushTimeout(window, seed, 0)
+}
+
+func NewWithFlushTimeout(
+	window int,
+	seed int64,
+	flushTimeout time.Duration,
+) (*Transformer, error) {
 	if window < 2 {
 		return nil, fmt.Errorf(
 			"reorder window must be at least 2",
 		)
 	}
 
+	if flushTimeout < 0 {
+		return nil, fmt.Errorf(
+			"flush timeout cannot be negative",
+		)
+	}
+
 	return &Transformer{
-		window: window,
-		buffer: make([]event.Event, 0, window),
-		rng:    rand.New(rand.NewSource(seed)),
+		window:       window,
+		buffer:       make([]event.Event, 0, window),
+		rng:          rand.New(rand.NewSource(seed)),
+		flushTimeout: flushTimeout,
+		now:          time.Now,
 	}, nil
 }
 
@@ -40,6 +61,10 @@ func (t *Transformer) Apply(
 ) ([]event.Event, error) {
 	if ctx.Err() != nil {
 		return nil, context.Cause(ctx)
+	}
+
+	if len(t.buffer) == 0 && t.flushTimeout > 0 {
+		t.flushAt = t.now().Add(t.flushTimeout)
 	}
 
 	t.buffer = append(t.buffer, e)
@@ -56,6 +81,31 @@ func (t *Transformer) Flush(
 ) ([]event.Event, error) {
 	if ctx.Err() != nil {
 		return nil, context.Cause(ctx)
+	}
+
+	return t.drain(), nil
+}
+
+func (t *Transformer) NextFlushAt() (time.Time, bool) {
+	if len(t.buffer) == 0 || t.flushTimeout == 0 {
+		return time.Time{}, false
+	}
+
+	return t.flushAt, true
+}
+
+func (t *Transformer) FlushDue(
+	ctx context.Context,
+	now time.Time,
+) ([]event.Event, error) {
+	if ctx.Err() != nil {
+		return nil, context.Cause(ctx)
+	}
+
+	deadline, ok := t.NextFlushAt()
+
+	if !ok || now.Before(deadline) {
+		return nil, nil
 	}
 
 	return t.drain(), nil
@@ -88,6 +138,7 @@ func (t *Transformer) drain() []event.Event {
 
 	events := t.buffer
 	t.buffer = nil
+	t.flushAt = time.Time{}
 
 	return events
 }

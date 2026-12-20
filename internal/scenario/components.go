@@ -60,7 +60,8 @@ type DropConfig struct {
 func (DropConfig) transformerConfig() {}
 
 type ReorderConfig struct {
-	Window int
+	Window       int
+	FlushTimeout time.Duration
 }
 
 func (ReorderConfig) transformerConfig() {}

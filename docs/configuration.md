@@ -66,6 +66,7 @@ The `.env` file is optional.
 |---|---|---|---|
 | `EVENTCHAOS_REORDER_ENABLED` | bool | `true` | Enables window-based event reordering. |
 | `EVENTCHAOS_REORDER_WINDOW` | int | `5` | Number of events collected before shuffling. Must be at least 2. |
+| `EVENTCHAOS_REORDER_FLUSH_TIMEOUT` | duration | `0s` | Flushes incomplete reorder windows after the configured duration. Zero disables timed flushing. |
 
 ### Synchronous delay transformer
 
@@ -144,6 +145,7 @@ Validation includes:
 - Positive maximum event size.
 - Valid probability values.
 - Reorder window size of at least 2.
+- Reorder flush timeout must not be negative.
 - Non-negative delay durations.
 - Valid minimum and maximum delay range.
 

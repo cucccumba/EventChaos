@@ -292,12 +292,22 @@ type DirectionResult struct {
 	Discarded transport.BufferStats
 }
 
-func (d *direction) result(discarded transport.BufferStats) DirectionResult {
+func (d *direction) result(
+	discarded transport.BufferStats,
+) DirectionResult {
 	stats := d.stats
 	stats.Transformers = slices.Clone(stats.Transformers)
+
 	discarded.Events += d.discarded.Events
 	discarded.Bytes += d.discarded.Bytes
-	return DirectionResult{Stats: stats, Discarded: discarded}
+
+	discarded.Events += stats.DiscardedReadEvents
+	discarded.Bytes += int64(stats.DiscardedReadBytes)
+
+	return DirectionResult{
+		Stats:     stats,
+		Discarded: discarded,
+	}
 }
 
 type Result struct {

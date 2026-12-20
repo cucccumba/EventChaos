@@ -44,8 +44,9 @@ type DropConfig struct {
 }
 
 type ReorderConfig struct {
-	Enabled bool
-	Window  int
+	Enabled      bool
+	Window       int
+	FlushTimeout time.Duration
 }
 
 type SyncDelayConfig struct {
@@ -226,6 +227,13 @@ func Load() (*Config, error) {
 		return nil, err
 	}
 
+	cfg.Reorder.FlushTimeout, err = getEnvDuration(
+		"REORDER_FLUSH_TIMEOUT", 0,
+	)
+	if err != nil {
+		return nil, err
+	}
+
 	cfg.SyncDelay.Enabled, err = getEnvBool(
 		"SYNC_DELAY_ENABLED", true,
 	)
@@ -300,6 +308,12 @@ func (c *Config) Validate() error {
 
 	if err := validateWindow("reorder", c.Reorder.Window); err != nil {
 		return err
+	}
+
+	if c.Reorder.FlushTimeout < 0 {
+		return errors.New(
+			"reorder flush timeout must not be negative",
+		)
 	}
 
 	if err := validateProbability(
