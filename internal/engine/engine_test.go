@@ -437,3 +437,138 @@ func TestEngineUntimedSource(t *testing.T) {
 		t.Fatalf("events %v, stats %+v, error %v", ids, stats, err)
 	}
 }
+
+func TestEngineTimedFlushMaxPublishedEvents(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		reads := 0
+		stopped := false
+
+		source := interruptibleTestSource{
+			next: func(ctx context.Context) (event.Event, error) {
+				reads++
+
+				if reads <= 3 {
+					return event.Event{}, nil
+				}
+
+				<-ctx.Done()
+				stopped = true
+
+				return event.Event{}, context.Cause(ctx)
+			},
+		}
+
+		tr := testReorderWindow(t, 5, time.Second)
+
+		writes := 0
+
+		sink := engineTestSink(func(event.Event) error {
+			writes++
+			return nil
+		})
+
+		stats, err := New(
+			source,
+			NewPipeline(tr),
+			sink,
+		).RunWithLimits(t.Context(), EventLimits{
+			MaxPublishedEvents: 2,
+		})
+
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if stats.TerminationReason != MaxPublishedEvents {
+			t.Fatalf("unexpected termination: %s",
+				stats.TerminationReason)
+		}
+
+		if stats.InputEvents != 3 ||
+			stats.PublishedEvents != 2 ||
+			writes != 2 ||
+			reads != 4 ||
+			!stopped {
+			t.Fatalf(
+				"unexpected stats: %+v, reads=%d, writes=%d, stopped=%t",
+				stats, reads, writes, stopped,
+			)
+		}
+	})
+}
+
+func TestEngineTimedFlushMaxInputEvents(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		input := &engineTestSource{ids: []string{"one", "two", "three"}, end: io.EOF}
+		var published []string
+		sink := engineTestSink(func(e event.Event) error {
+			published = append(published, e.ID)
+			return nil
+		})
+		pipeline := NewPipeline(testReorderWindow(t, 5, time.Hour))
+		stats, err := New(interruptibleTestSource{next: input.Next}, pipeline, sink).
+			RunWithLimits(t.Context(), EventLimits{MaxInputEvents: 2})
+		if err != nil {
+			t.Fatal(err)
+		}
+		slices.Sort(published)
+		if input.reads != 2 || !slices.Equal(published, input.ids[:2]) ||
+			stats.InputEvents != 2 || stats.PublishedEvents != 2 ||
+			stats.Transformers[0].BufferedEvents != 0 || stats.Duration != 0 ||
+			stats.TerminationReason != MaxInputEvents {
+			t.Fatalf("reads %d, published %v, stats %+v", input.reads, published, stats)
+		}
+	})
+}
+
+func TestEngineTimedFlushCombinedLimits(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		input := &engineTestSource{ids: []string{"one", "two", "three", "four"}, end: io.EOF}
+		writes := 0
+		sink := engineTestSink(func(event.Event) error {
+			writes++
+			return nil
+		})
+		pipeline := NewPipeline(testReorderWindow(t, 5, time.Hour))
+		stats, err := New(interruptibleTestSource{next: input.Next}, pipeline, sink).
+			RunWithLimits(t.Context(), EventLimits{MaxInputEvents: 3, MaxPublishedEvents: 2})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if input.reads != 3 || stats.InputEvents != 3 || writes != 2 || stats.PublishedEvents != 2 ||
+			stats.Duration != 0 || stats.TerminationReason != MaxPublishedEvents {
+			t.Fatalf("reads %d, writes %d, stats %+v", input.reads, writes, stats)
+		}
+	})
+}
+
+func TestEngineTimedFlushMaxDuration(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		durationLimit := errors.New("duration limit reached")
+		ctx, cancel := context.WithTimeoutCause(t.Context(), 500*time.Millisecond, durationLimit)
+		defer cancel()
+
+		reads := 0
+		source := interruptibleTestSource{next: func(ctx context.Context) (event.Event, error) {
+			reads++
+			if reads == 1 {
+				return event.Event{ID: "buffered"}, nil
+			}
+			<-ctx.Done()
+			return event.Event{}, ctx.Err()
+		}}
+		sink := engineTestSink(func(e event.Event) error {
+			t.Errorf("unexpected publication of %q", e.ID)
+			return nil
+		})
+		pipeline := NewPipeline(testReorderWindow(t, 5, 1500*time.Millisecond))
+		stats, err := New(source, pipeline, sink).Run(ctx)
+		if !errors.Is(err, durationLimit) {
+			t.Fatalf("Run returned %v, want %v", err, durationLimit)
+		}
+		if stats.InputEvents != 1 || stats.PublishedEvents != 0 || stats.Transformers[0].BufferedEvents != 1 ||
+			stats.Duration != 500*time.Millisecond {
+			t.Fatalf("unexpected stats %+v", stats)
+		}
+	})
+}
