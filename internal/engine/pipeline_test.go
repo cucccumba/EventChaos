@@ -147,7 +147,7 @@ func TestPipelineFlushThroughDownstreamStages(t *testing.T) {
 
 func TestPipelineErrors(t *testing.T) {
 	failure := errors.New("failed")
-	for _, operation := range []string{"process", "flush"} {
+	for _, operation := range []string{"process", "flush", "flushDue"} {
 		for _, cause := range []string{"transformer", "emit", "cancellation"} {
 			t.Run(operation+"/"+cause, func(t *testing.T) {
 				ctx, cancel := context.WithCancel(t.Context())
@@ -166,9 +166,14 @@ func TestPipelineErrors(t *testing.T) {
 					}
 					return []event.Event{{ID: "first"}, {ID: "second"}}, nil
 				}
-				p := NewPipeline(pipelineTestStage{
+				stage := pipelineTestStage{
 					apply: func(event.Event) ([]event.Event, error) { return run() },
 					flush: run,
+				}
+				now := time.Unix(100, 0)
+				p := NewPipeline(&pipelineTestTimedStage{
+					pipelineTestStage: stage, deadline: now, active: true,
+					flushDue: func(time.Time) ([]event.Event, error) { return run() },
 				})
 				calls := 0
 				emit := func(event.Event) error {
@@ -176,10 +181,13 @@ func TestPipelineErrors(t *testing.T) {
 					return failure
 				}
 				var err error
-				if operation == "process" {
+				switch operation {
+				case "process":
 					err = p.Process(ctx, event.Event{}, emit)
-				} else {
+				case "flush":
 					err = p.Flush(ctx, emit)
+				case "flushDue":
+					err = p.FlushDue(ctx, now, emit)
 				}
 				if !errors.Is(err, wantErr) {
 					t.Errorf("got error %v, want %v", err, wantErr)
@@ -261,14 +269,22 @@ type pipelineTestTimedStage struct {
 	pipelineTestStage
 	deadline time.Time
 	active   bool
+	flushDue func(time.Time) ([]event.Event, error)
 }
 
 func (s *pipelineTestTimedStage) NextFlushAt() (time.Time, bool) {
 	return s.deadline, s.active
 }
 
-func (*pipelineTestTimedStage) FlushDue(context.Context, time.Time) ([]event.Event, error) {
-	return nil, nil
+func (s *pipelineTestTimedStage) FlushDue(
+	_ context.Context,
+	now time.Time,
+) ([]event.Event, error) {
+	if s.flushDue == nil {
+		return nil, nil
+	}
+
+	return s.flushDue(now)
 }
 
 func checkNextFlushAt(t *testing.T, p *Pipeline, want time.Time, active bool) {
@@ -324,4 +340,59 @@ func TestPipelineNextFlushAtChanged(t *testing.T) {
 	checkNextFlushAt(t, p, stage.deadline, true)
 	stage.active = false
 	checkNextFlushAt(t, p, time.Time{}, false)
+}
+
+func TestPipelineFlushDue(t *testing.T) {
+	now := time.Unix(100, 0)
+	for _, tc := range []struct {
+		name        string
+		deadline    time.Time
+		active, due bool
+	}{
+		{"inactive", now, false, false},
+		{"future", now.Add(time.Nanosecond), true, false},
+		{"at deadline", now, true, true},
+		{"overdue", now.Add(-time.Nanosecond), true, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			source := &pipelineTestTimedStage{deadline: tc.deadline, active: tc.active,
+				flushDue: func(got time.Time) ([]event.Event, error) {
+					if !tc.due || !got.Equal(now) {
+						t.Fatalf("unexpected timed flush at %v", got)
+					}
+					return []event.Event{{ID: "a"}, {ID: "b"}}, nil
+				},
+			}
+			downstream := pipelineTestStage{
+				apply: func(e event.Event) ([]event.Event, error) {
+					e.ID += "-processed"
+					return []event.Event{e}, nil
+				},
+				flush: func() ([]event.Event, error) {
+					t.Fatal("untimed stage was flushed")
+					return nil, nil
+				},
+			}
+			p := NewPipeline(source, downstream)
+			var ids []string
+			if err := p.FlushDue(t.Context(), now, func(e event.Event) error {
+				ids = append(ids, e.ID)
+				return nil
+			}); err != nil {
+				t.Fatal(err)
+			}
+			var want []string
+			if tc.due {
+				want = []string{"a-processed", "b-processed"}
+			}
+			if !slices.Equal(ids, want) {
+				t.Errorf("emitted %v, want %v", ids, want)
+			}
+			count := uint64(len(want))
+			wantStats := []TransformerStats{{OutputEvents: count}, {InputEvents: count, OutputEvents: count}}
+			if got := p.Stats(); !slices.Equal(got, wantStats) {
+				t.Errorf("stats %+v, want %+v", got, wantStats)
+			}
+		})
+	}
 }

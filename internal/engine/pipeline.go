@@ -136,6 +136,50 @@ func (p *Pipeline) NextFlushAt() (time.Time, bool) {
 	return earliest, found
 }
 
+func (p *Pipeline) FlushDue(
+	ctx context.Context,
+	now time.Time,
+	emit func(event.Event) error,
+) error {
+	for index, transformer := range p.transformers {
+		if ctx.Err() != nil {
+			return context.Cause(ctx)
+		}
+
+		timed, ok := transformer.(TimedTransformer)
+		if !ok {
+			continue
+		}
+
+		deadline, ok := timed.NextFlushAt()
+		if !ok || now.Before(deadline) {
+			continue
+		}
+
+		events, err := timed.FlushDue(ctx, now)
+		if err != nil {
+			p.stats[index].FlushErrors++
+
+			return fmt.Errorf(
+				"timed flush transformer %d (%s): %w",
+				index,
+				transformer.Name(),
+				err,
+			)
+		}
+
+		p.stats[index].OutputEvents += uint64(len(events))
+
+		for _, e := range events {
+			if err := p.processFrom(ctx, index+1, e, emit); err != nil {
+				return err
+			}
+		}
+	}
+
+	return nil
+}
+
 func (p *Pipeline) Stats() []TransformerStats {
 	result := slices.Clone(p.stats)
 
