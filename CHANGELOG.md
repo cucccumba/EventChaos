@@ -4,6 +4,8 @@ All notable changes to EventChaos will be documented in this file.
 
 ## [Unreleased]
 
+## [0.1.0-alpha.4] - 2026-12-20
+
 ### Added
 
 - Configurable scenario execution duration limits.
