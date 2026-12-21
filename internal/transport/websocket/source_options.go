@@ -58,32 +58,37 @@ func (o SourceOptions) Validate(hasTLS bool) error {
 }
 
 func ValidateURL(rawURL string, hasTLS bool) error {
+	_, err := parseWebSocketURL(rawURL, hasTLS)
+	return err
+}
+
+func parseWebSocketURL(rawURL string, hasTLS bool) (*url.URL, error) {
 	if strings.TrimSpace(rawURL) == "" {
-		return errors.New("websocket URL is required")
+		return nil, errors.New("websocket URL is required")
 	}
 
 	parsed, err := url.Parse(rawURL)
 	if err != nil {
-		return errors.New("invalid websocket URL")
+		return nil, errors.New("invalid websocket URL")
 	}
 
 	if parsed.Scheme != "ws" &&
 		parsed.Scheme != "wss" {
-		return errors.New(
+		return nil, errors.New(
 			"websocket URL must use ws or wss scheme",
 		)
 	}
 
 	if parsed.Hostname() == "" {
-		return errors.New(
+		return nil, errors.New(
 			"websocket URL must contain a host",
 		)
 	}
 
 	if hasTLS && parsed.Scheme != "wss" {
-		return errors.New("TLS configuration requires wss scheme")
+		return nil, errors.New("TLS configuration requires wss scheme")
 	}
-	return nil
+	return parsed, nil
 }
 
 func (cfg ReconnectOptions) Validate() error {

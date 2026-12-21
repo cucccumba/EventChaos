@@ -28,7 +28,7 @@ func (p *Proxy) createSession(
 
 	drainTimeout := p.options.DrainTimeout
 	if drainTimeout == 0 {
-		drainTimeout = defaultDrainTimeout
+		drainTimeout = transport.DefaultProxyDrainTimeout
 	}
 	s := session.New(
 		session.Peer{

@@ -1,10 +1,8 @@
 package websocket
 
 import (
-	"errors"
 	"fmt"
 
-	runtimeproxy "github.com/cucccumba/eventchaos/internal/proxy/websocket"
 	"github.com/cucccumba/eventchaos/internal/scenario/params"
 	tlsconfig "github.com/cucccumba/eventchaos/internal/scenario/tls"
 	transport "github.com/cucccumba/eventchaos/internal/transport/websocket"
@@ -15,7 +13,7 @@ func ValidateProxy(
 ) (ProxyConfig, error) {
 	var cfg ProxyConfig
 
-	defaults := runtimeproxy.DefaultOptions()
+	defaults := transport.DefaultProxyOptions()
 
 	upstream, err := params.MapParam(
 		parameters,
@@ -58,22 +56,21 @@ func ValidateProxy(
 		return cfg, fmt.Errorf("downstream: %w", err)
 	}
 
-	if cfg.DrainTimeout < 0 {
-		return cfg, errors.New(
-			"drain_timeout must be non-negative",
-		)
-	}
-
 	if cfg.DrainTimeout == 0 {
 		cfg.DrainTimeout = defaults.DrainTimeout
 	}
 
-	return cfg, cfg.RuntimeOptions().Validate()
+	shared := transport.ProxyOptions{
+		DrainTimeout: cfg.DrainTimeout,
+		Upstream:     cfg.Upstream.ProxyUpstreamOptions,
+		Downstream:   cfg.Downstream.ProxyDownstreamOptions,
+	}
+	return cfg, shared.Validate(cfg.Upstream.TLS != nil)
 }
 
 func validateProxyUpstream(
 	parameters map[string]any,
-	defaults runtimeproxy.UpstreamOptions,
+	defaults transport.ProxyUpstreamOptions,
 ) (ProxyUpstreamConfig, error) {
 	var cfg ProxyUpstreamConfig
 
@@ -100,11 +97,6 @@ func validateProxyUpstream(
 		return cfg, err
 	}
 
-	_, hasTLS := parameters["tls"]
-	if err := transport.ValidateURL(cfg.URL, hasTLS); err != nil {
-		return cfg, err
-	}
-
 	cfg.Headers, err = params.StringMapParam(
 		parameters, "headers",
 	)
@@ -112,10 +104,8 @@ func validateProxyUpstream(
 		return cfg, err
 	}
 
-	if err := validateWebSocketHeaders(
-		cfg.Headers,
-	); err != nil {
-		return cfg, err
+	if err := transport.ValidateProxyStaticHeaders(cfg.Headers); err != nil {
+		return cfg, fmt.Errorf("headers: %w", err)
 	}
 
 	cfg.ForwardHeaders, err = params.StringListParam(
@@ -177,7 +167,7 @@ func validateProxyUpstream(
 
 func validateProxyDownstream(
 	parameters map[string]any,
-	defaults runtimeproxy.DownstreamOptions,
+	defaults transport.ProxyDownstreamOptions,
 ) (ProxyDownstreamConfig, error) {
 	var cfg ProxyDownstreamConfig
 	var err error

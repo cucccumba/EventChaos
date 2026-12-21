@@ -338,12 +338,12 @@ func TestProxySecurityDefaults(t *testing.T) {
 	defer proxy.Close()
 
 	if proxy.server.MaxHeaderBytes !=
-		defaultMaxHeaderBytes {
+		transport.DefaultProxyMaxHeaderBytes {
 		t.Fatal("unexpected header limit")
 	}
 
 	if proxy.server.WriteTimeout !=
-		defaultHandshakeWriteTimeout {
+		transport.DefaultProxyHandshakeWriteTimeout {
 		t.Fatal("unexpected handshake timeout")
 	}
 
