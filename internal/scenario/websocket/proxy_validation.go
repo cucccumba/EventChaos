@@ -3,11 +3,11 @@ package websocket
 import (
 	"errors"
 	"fmt"
-	"net/url"
 
 	runtimeproxy "github.com/cucccumba/eventchaos/internal/proxy/websocket"
 	"github.com/cucccumba/eventchaos/internal/scenario/params"
 	tlsconfig "github.com/cucccumba/eventchaos/internal/scenario/tls"
+	transport "github.com/cucccumba/eventchaos/internal/transport/websocket"
 )
 
 func ValidateProxy(
@@ -100,7 +100,8 @@ func validateProxyUpstream(
 		return cfg, err
 	}
 
-	if err := validateWebSocketURL(cfg.URL); err != nil {
+	_, hasTLS := parameters["tls"]
+	if err := transport.ValidateURL(cfg.URL, hasTLS); err != nil {
 		return cfg, err
 	}
 
@@ -166,7 +167,6 @@ func validateProxyUpstream(
 
 	cfg.TLS, err = validateProxyUpstreamTLS(
 		parameters,
-		cfg.URL,
 	)
 	if err != nil {
 		return cfg, fmt.Errorf("tls: %w", err)
@@ -332,7 +332,6 @@ func validateProxyDownstream(
 
 func validateProxyUpstreamTLS(
 	parameters map[string]any,
-	rawURL string,
 ) (*tlsconfig.Config, error) {
 	if _, exists := parameters["tls"]; !exists {
 		return nil, nil
@@ -344,19 +343,6 @@ func validateProxyUpstreamTLS(
 	)
 	if err != nil {
 		return nil, err
-	}
-
-	parsed, err := url.Parse(rawURL)
-	if err != nil {
-		return nil, errors.New(
-			"invalid websocket URL",
-		)
-	}
-
-	if parsed.Scheme != "wss" {
-		return nil, errors.New(
-			"TLS configuration requires wss scheme",
-		)
 	}
 
 	cfg, err := tlsconfig.Validate(raw)

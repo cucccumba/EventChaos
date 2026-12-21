@@ -41,13 +41,6 @@ func New(
 	}
 
 	options.Headers = options.Headers.Clone()
-	if options.ReadBuffer == (transport.ReadBufferLimits{}) {
-		options.ReadBuffer = transport.ReadBufferLimits{
-			MaxEvents: transport.DefaultReadBufferEvents,
-			MaxBytes:  transport.DefaultReadBufferBytes,
-		}
-	}
-
 	lifecycleCtx, cancel := context.WithCancel(
 		context.Background(),
 	)

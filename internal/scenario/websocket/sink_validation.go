@@ -3,9 +3,8 @@ package websocket
 import (
 	"errors"
 	"fmt"
-	"net"
-	"strconv"
-	"strings"
+
+	ws "github.com/coder/websocket"
 
 	"github.com/cucccumba/eventchaos/internal/scenario/params"
 	tlsconfig "github.com/cucccumba/eventchaos/internal/scenario/tls"
@@ -15,7 +14,7 @@ import (
 func ValidateSink(
 	parameters map[string]any,
 ) (SinkConfig, error) {
-	var cfg SinkConfig
+	cfg := SinkConfig{SinkOptions: transport.DefaultSinkOptions()}
 
 	if err := params.ValidateParams(
 		parameters,
@@ -37,7 +36,7 @@ func ValidateSink(
 	cfg.ListenAddress, err = params.StringParam(
 		parameters,
 		"listen_address",
-		DefaultSinkListenAddress,
+		cfg.ListenAddress,
 	)
 	if err != nil {
 		return cfg, err
@@ -46,7 +45,7 @@ func ValidateSink(
 	cfg.Path, err = params.StringParam(
 		parameters,
 		"path",
-		DefaultSinkPath,
+		cfg.Path,
 	)
 	if err != nil {
 		return cfg, err
@@ -55,7 +54,7 @@ func ValidateSink(
 	cfg.AcceptTimeout, err = params.DurationParam(
 		parameters,
 		"accept_timeout",
-		DefaultSinkAcceptTimeout,
+		cfg.AcceptTimeout,
 	)
 	if err != nil {
 		return cfg, err
@@ -64,7 +63,7 @@ func ValidateSink(
 	cfg.WriteTimeout, err = params.DurationParam(
 		parameters,
 		"write_timeout",
-		DefaultSinkWriteTimeout,
+		cfg.WriteTimeout,
 	)
 	if err != nil {
 		return cfg, err
@@ -73,7 +72,7 @@ func ValidateSink(
 	cfg.ReadHeaderTimeout, err = params.DurationParam(
 		parameters,
 		"read_header_timeout",
-		DefaultSinkReadHeaderTimeout,
+		cfg.ReadHeaderTimeout,
 	)
 	if err != nil {
 		return cfg, err
@@ -82,19 +81,25 @@ func ValidateSink(
 	cfg.MaxIncomingMessageSize, err = params.Int64Param(
 		parameters,
 		"max_incoming_message_size",
-		DefaultSinkMaxIncomingMessageSize,
+		cfg.MaxIncomingMessageSize,
 	)
 	if err != nil {
 		return cfg, err
 	}
 
-	cfg.DefaultMessageType, err = params.StringParam(
-		parameters,
-		"default_message_type",
-		string(MessageText),
-	)
-	if err != nil {
-		return cfg, err
+	if _, ok := parameters["default_message_type"]; ok {
+		value, err := params.StringParam(parameters, "default_message_type", "")
+		if err != nil {
+			return cfg, err
+		}
+		switch MessageType(value) {
+		case MessageText:
+			cfg.DefaultMessageType = ws.MessageText
+		case MessageBinary:
+			cfg.DefaultMessageType = ws.MessageBinary
+		default:
+			return cfg, errors.New("default_message_type must be text or binary")
+		}
 	}
 
 	cfg.OriginPatterns, err = params.StringListParam(
@@ -127,66 +132,9 @@ func ValidateSink(
 }
 
 func (c SinkConfig) Validate() error {
-	_, port, err := net.SplitHostPort(
-		c.ListenAddress,
-	)
-	if err != nil {
-		return errors.New(
-			"listen_address must use host:port format",
-		)
+	if err := c.SinkOptions.Validate(); err != nil {
+		return err
 	}
-
-	portNumber, err := strconv.Atoi(port)
-	if err != nil ||
-		portNumber < 0 ||
-		portNumber > 65535 {
-		return errors.New("invalid listen port")
-	}
-
-	if !strings.HasPrefix(c.Path, "/") ||
-		strings.ContainsAny(c.Path, "?# \t\r\n{}%") {
-		return errors.New("invalid websocket path")
-	}
-
-	if c.AcceptTimeout < 0 {
-		return errors.New(
-			"accept_timeout must not be negative",
-		)
-	}
-
-	if c.WriteTimeout < 0 {
-		return errors.New(
-			"write_timeout must not be negative",
-		)
-	}
-
-	if c.ReadHeaderTimeout <= 0 {
-		return errors.New(
-			"read_header_timeout must be positive",
-		)
-	}
-
-	if c.MaxIncomingMessageSize <= 0 {
-		return errors.New(
-			"max_incoming_message_size must be positive",
-		)
-	}
-
-	switch MessageType(c.DefaultMessageType) {
-	case MessageText, MessageBinary:
-
-	default:
-		return errors.New(
-			"default_message_type must be text or binary",
-		)
-	}
-
-	if err := transport.ValidateOriginPatterns(
-		c.OriginPatterns,
-	); err != nil {
-		return fmt.Errorf("origin_patterns: %w", err)
-	}
-
 	if c.TLS != nil {
 		if err := c.TLS.Validate(); err != nil {
 			return fmt.Errorf("tls: %w", err)

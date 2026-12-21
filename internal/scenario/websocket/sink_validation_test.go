@@ -6,7 +6,9 @@ import (
 	"testing"
 	"time"
 
+	ws "github.com/coder/websocket"
 	tlsconfig "github.com/cucccumba/eventchaos/internal/scenario/tls"
+	transport "github.com/cucccumba/eventchaos/internal/transport/websocket"
 )
 
 func TestValidateSinkDefaults(t *testing.T) {
@@ -15,13 +17,15 @@ func TestValidateSinkDefaults(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := SinkConfig{
-		ListenAddress:          DefaultSinkListenAddress,
-		Path:                   DefaultSinkPath,
-		AcceptTimeout:          DefaultSinkAcceptTimeout,
-		WriteTimeout:           DefaultSinkWriteTimeout,
-		ReadHeaderTimeout:      DefaultSinkReadHeaderTimeout,
-		MaxIncomingMessageSize: DefaultSinkMaxIncomingMessageSize,
-		DefaultMessageType:     "text",
+		SinkOptions: transport.SinkOptions{
+			ListenAddress:          "127.0.0.1:8080",
+			Path:                   "/events",
+			AcceptTimeout:          30 * time.Second,
+			WriteTimeout:           10 * time.Second,
+			ReadHeaderTimeout:      5 * time.Second,
+			MaxIncomingMessageSize: 16 << 10,
+			DefaultMessageType:     ws.MessageText,
+		},
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("got %+v, want %+v", got, want)
@@ -42,13 +46,15 @@ func TestValidateSinkCustomOptions(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := SinkConfig{
-		ListenAddress:          "[::1]:0",
-		Path:                   "/stream",
-		AcceptTimeout:          0,
-		WriteTimeout:           250 * time.Millisecond,
-		ReadHeaderTimeout:      2 * time.Second,
-		MaxIncomingMessageSize: 4096,
-		DefaultMessageType:     "binary",
+		SinkOptions: transport.SinkOptions{
+			ListenAddress:          "[::1]:0",
+			Path:                   "/stream",
+			AcceptTimeout:          0,
+			WriteTimeout:           250 * time.Millisecond,
+			ReadHeaderTimeout:      2 * time.Second,
+			MaxIncomingMessageSize: 4096,
+			DefaultMessageType:     ws.MessageBinary,
+		},
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("got %+v, want %+v", got, want)
