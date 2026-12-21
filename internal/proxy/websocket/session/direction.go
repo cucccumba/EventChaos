@@ -7,14 +7,15 @@ import (
 	ws "github.com/coder/websocket"
 
 	"github.com/cucccumba/eventchaos/internal/engine"
+	"github.com/cucccumba/eventchaos/internal/proxy"
 	transport "github.com/cucccumba/eventchaos/internal/transport/websocket"
 )
 
-type Direction string
+type Direction = proxy.Direction
 
 const (
-	DownstreamToUpstream Direction = "downstream_to_upstream"
-	UpstreamToDownstream Direction = "upstream_to_downstream"
+	DownstreamToUpstream = proxy.DownstreamToUpstream
+	UpstreamToDownstream = proxy.UpstreamToDownstream
 )
 
 type direction struct {

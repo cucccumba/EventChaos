@@ -2,7 +2,7 @@ package runner
 
 import (
 	"github.com/cucccumba/eventchaos/internal/engine"
-	wsproxy "github.com/cucccumba/eventchaos/internal/proxy/websocket"
+	"github.com/cucccumba/eventchaos/internal/proxy"
 )
 
 type ExecutionMode string
@@ -20,5 +20,5 @@ type Result struct {
 
 	Stats engine.Stats
 
-	ProxyStats *wsproxy.ProxyStats
+	ProxyStats *proxy.Stats
 }

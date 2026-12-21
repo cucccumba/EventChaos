@@ -4,7 +4,8 @@ import (
 	"fmt"
 	"io"
 
-	wsproxy "github.com/cucccumba/eventchaos/internal/proxy/websocket"
+	"github.com/cucccumba/eventchaos/internal/proxy"
+	"github.com/cucccumba/eventchaos/internal/report"
 	"github.com/cucccumba/eventchaos/internal/runner"
 )
 
@@ -70,14 +71,14 @@ func printProxyReport(
 
 	return printTermination(
 		writer,
-		stats.Termination,
+		report.MapTermination(stats.Termination),
 	)
 }
 
 func printDirectionStats(
 	writer io.Writer,
 	name string,
-	direction wsproxy.DirectionStats,
+	direction proxy.DirectionStats,
 ) error {
 	_, err := fmt.Fprintf(
 		writer,
@@ -108,7 +109,7 @@ func printDirectionStats(
 
 func printTermination(
 	writer io.Writer,
-	termination wsproxy.SessionTermination,
+	termination report.TerminationReport,
 ) error {
 	if _, err := fmt.Fprintln(
 		writer,
@@ -121,11 +122,11 @@ func printTermination(
 		name  string
 		value string
 	}{
-		{"Phase", string(termination.Phase)},
-		{"Reason", string(termination.Reason)},
-		{"Direction", string(termination.Direction)},
-		{"Endpoint", string(termination.Endpoint)},
-		{"Operation", string(termination.Operation)},
+		{"Phase", termination.Phase},
+		{"Reason", termination.Reason},
+		{"Direction", termination.Direction},
+		{"Endpoint", termination.Endpoint},
+		{"Operation", termination.Operation},
 	}
 
 	for _, field := range fields {
@@ -143,11 +144,11 @@ func printTermination(
 		}
 	}
 
-	if termination.CloseCode > 0 {
+	if termination.CloseCode != nil {
 		_, err := fmt.Fprintf(
 			writer,
 			"Close code: %d\n",
-			termination.CloseCode,
+			*termination.CloseCode,
 		)
 
 		return err

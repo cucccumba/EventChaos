@@ -75,11 +75,11 @@ func (p *Proxy) Run(
 	defer func() {
 		if !stats.SessionStarted && stats.Termination.Reason == "" && err != nil {
 			stats.Termination =
-				classifyPreSessionTermination(
+				terminationStats(classifyPreSessionTermination(
 					phase,
 					err,
 					runCtx.Err() != nil,
-				)
+				))
 		}
 	}()
 
@@ -132,7 +132,7 @@ func (p *Proxy) Run(
 			Direction: DownstreamToUpstream,
 			Err:       &OperationError{Operation: OperationRead, Err: context.Cause(downstream.finished)},
 		}
-		stats.Termination = session.ClassifyTermination(readErr)
+		stats.Termination = terminationStats(session.ClassifyTermination(readErr))
 		stats.Termination.Phase = phase
 		if stats.Termination.IsNormal() {
 			return stats, nil
@@ -171,10 +171,10 @@ func (p *Proxy) Run(
 		time.Since(sessionStarted)
 
 	result := s.Result()
-	stats.DownstreamToUpstream.setResult(result.DownstreamToUpstream)
-	stats.UpstreamToDownstream.setResult(result.UpstreamToDownstream)
+	setResult(&stats.DownstreamToUpstream, result.DownstreamToUpstream)
+	setResult(&stats.UpstreamToDownstream, result.UpstreamToDownstream)
 
-	stats.Termination = result.Termination
+	stats.Termination = terminationStats(result.Termination)
 
 	return stats, sessionErr
 }

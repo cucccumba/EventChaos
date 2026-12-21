@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 
+	"github.com/cucccumba/eventchaos/internal/proxy"
 	"github.com/cucccumba/eventchaos/internal/proxy/websocket/session"
 )
 
@@ -39,8 +40,8 @@ const (
 )
 
 const (
-	OperationAccept  Operation = "accept"
-	OperationConnect Operation = "connect"
+	OperationAccept  = proxy.OperationAccept
+	OperationConnect = proxy.OperationConnect
 )
 
 const (
@@ -51,11 +52,11 @@ const (
 )
 
 const (
-	TerminationAcceptTimeout TerminationReason = "accept_timeout"
+	TerminationAcceptTimeout = proxy.TerminationAcceptTimeout
 
-	TerminationUpstreamConnectFailure TerminationReason = "upstream_connect_failure"
+	TerminationUpstreamConnectFailure = proxy.TerminationUpstreamConnectFailure
 
-	TerminationUpstreamConnectTimeout TerminationReason = "upstream_connect_timeout"
+	TerminationUpstreamConnectTimeout = proxy.TerminationUpstreamConnectTimeout
 )
 
 const (
