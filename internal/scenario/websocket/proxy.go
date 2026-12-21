@@ -33,20 +33,14 @@ type ProxyUpstreamConfig struct {
 }
 
 type ProxyDownstreamConfig struct {
-	ListenAddress string
-	Path          string
-
-	AcceptTimeout         time.Duration
-	ReadHeaderTimeout     time.Duration
+	transport.ServerOptions
 	HandshakeWriteTimeout time.Duration
-	WriteTimeout          time.Duration
 
 	MaxMessageSize int64
 	MaxHeaderBytes int
 
 	ReadBuffer transport.ReadBufferLimits
 
-	OriginPatterns     []string
 	Subprotocols       []string
 	RequireSubprotocol bool
 
@@ -59,6 +53,9 @@ func (c ProxyConfig) RuntimeOptions() runtimeproxy.Options {
 	for name, value := range c.Upstream.Headers {
 		headers.Set(name, value)
 	}
+
+	server := c.Downstream.ServerOptions
+	server.OriginPatterns = slices.Clone(server.OriginPatterns)
 
 	return runtimeproxy.Options{
 		DrainTimeout: c.DrainTimeout,
@@ -78,22 +75,12 @@ func (c ProxyConfig) RuntimeOptions() runtimeproxy.Options {
 		},
 
 		Downstream: runtimeproxy.DownstreamOptions{
-			ListenAddress: c.Downstream.ListenAddress,
-			Path:          c.Downstream.Path,
-
-			AcceptTimeout:     c.Downstream.AcceptTimeout,
-			ReadHeaderTimeout: c.Downstream.ReadHeaderTimeout,
-
+			ServerOptions:         server,
 			HandshakeWriteTimeout: c.Downstream.HandshakeWriteTimeout,
 
-			WriteTimeout:   c.Downstream.WriteTimeout,
 			MaxMessageSize: c.Downstream.MaxMessageSize,
 			MaxHeaderBytes: c.Downstream.MaxHeaderBytes,
 			ReadBuffer:     c.Downstream.ReadBuffer,
-
-			OriginPatterns: slices.Clone(
-				c.Downstream.OriginPatterns,
-			),
 
 			Subprotocols: slices.Clone(
 				c.Downstream.Subprotocols,

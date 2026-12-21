@@ -180,59 +180,10 @@ func validateProxyDownstream(
 	defaults runtimeproxy.DownstreamOptions,
 ) (ProxyDownstreamConfig, error) {
 	var cfg ProxyDownstreamConfig
-
-	if err := params.ValidateParams(
-		parameters,
-		"listen_address",
-		"path",
-		"accept_timeout",
-		"read_header_timeout",
-		"handshake_write_timeout",
-		"write_timeout",
-		"max_message_size",
-		"max_header_bytes",
-		"read_buffer",
-		"origin_patterns",
-		"subprotocols",
-		"require_subprotocol",
-		"tls",
-	); err != nil {
-		return cfg, err
-	}
-
 	var err error
-
-	cfg.ListenAddress, err = params.StringParam(
-		parameters,
-		"listen_address",
-		defaults.ListenAddress,
-	)
-	if err != nil {
-		return cfg, err
-	}
-
-	cfg.Path, err = params.StringParam(
-		parameters,
-		"path",
-		defaults.Path,
-	)
-	if err != nil {
-		return cfg, err
-	}
-
-	cfg.AcceptTimeout, err = params.DurationParam(
-		parameters,
-		"accept_timeout",
-		defaults.AcceptTimeout,
-	)
-	if err != nil {
-		return cfg, err
-	}
-
-	cfg.ReadHeaderTimeout, err = params.DurationParam(
-		parameters,
-		"read_header_timeout",
-		defaults.ReadHeaderTimeout,
+	cfg.ServerOptions, err = parseServerOptions(parameters, defaults.ServerOptions,
+		"handshake_write_timeout", "max_message_size", "max_header_bytes",
+		"read_buffer", "subprotocols", "require_subprotocol",
 	)
 	if err != nil {
 		return cfg, err
@@ -242,15 +193,6 @@ func validateProxyDownstream(
 		parameters,
 		"handshake_write_timeout",
 		defaults.HandshakeWriteTimeout,
-	)
-	if err != nil {
-		return cfg, err
-	}
-
-	cfg.WriteTimeout, err = params.DurationParam(
-		parameters,
-		"write_timeout",
-		defaults.WriteTimeout,
 	)
 	if err != nil {
 		return cfg, err
@@ -285,14 +227,6 @@ func validateProxyDownstream(
 	cfg.ReadBuffer, err = validateReadBuffer(buffer)
 	if err != nil {
 		return cfg, fmt.Errorf("read_buffer: %w", err)
-	}
-
-	cfg.OriginPatterns, err = params.StringListParam(
-		parameters,
-		"origin_patterns",
-	)
-	if err != nil {
-		return cfg, err
 	}
 
 	cfg.Subprotocols, err = params.StringListParam(

@@ -4,11 +4,8 @@ import (
 	"crypto/tls"
 	"fmt"
 	"log"
-	"net"
 	"net/http"
 	"net/url"
-	"strconv"
-	"strings"
 	"time"
 
 	transport "github.com/cucccumba/eventchaos/internal/transport/websocket"
@@ -57,18 +54,12 @@ type UpstreamOptions struct {
 }
 
 type DownstreamOptions struct {
-	ListenAddress string
-	Path          string
-
-	AcceptTimeout     time.Duration
-	ReadHeaderTimeout time.Duration
-	WriteTimeout      time.Duration
-	MaxMessageSize    int64
+	transport.ServerOptions
+	MaxMessageSize int64
 
 	ReadBuffer transport.ReadBufferLimits
 
-	TLSConfig      *tls.Config
-	OriginPatterns []string
+	TLSConfig *tls.Config
 
 	// Subprotocols contains the supported WebSocket
 	// application protocols in server preference order.
@@ -87,6 +78,9 @@ type DownstreamOptions struct {
 }
 
 func DefaultOptions() Options {
+	server := transport.DefaultServerOptions()
+	server.AcceptTimeout = 60 * time.Second
+
 	return Options{
 		DrainTimeout: defaultDrainTimeout,
 		Upstream: UpstreamOptions{
@@ -96,11 +90,7 @@ func DefaultOptions() Options {
 			ReadBuffer:     defaultReadBuffer(),
 		},
 		Downstream: DownstreamOptions{
-			ListenAddress:         "127.0.0.1:8080",
-			Path:                  "/events",
-			AcceptTimeout:         60 * time.Second,
-			ReadHeaderTimeout:     5 * time.Second,
-			WriteTimeout:          10 * time.Second,
+			ServerOptions:         server,
 			MaxMessageSize:        16 * 1024,
 			ReadBuffer:            defaultReadBuffer(),
 			MaxHeaderBytes:        defaultMaxHeaderBytes,
@@ -203,42 +193,18 @@ func (o UpstreamOptions) Validate() error {
 }
 
 func (o DownstreamOptions) Validate() error {
-	_, port, err := net.SplitHostPort(
-		o.ListenAddress,
-	)
-	if err != nil {
-		return fmt.Errorf(
-			"listen address must use host:port format",
-		)
+	if err := o.ServerOptions.Validate(); err != nil {
+		return err
 	}
 
-	portNumber, err := strconv.Atoi(port)
-	if err != nil ||
-		portNumber < 0 ||
-		portNumber > 65535 {
-		return fmt.Errorf("invalid listen port")
-	}
-
-	if !strings.HasPrefix(o.Path, "/") ||
-		strings.ContainsAny(o.Path, "?# \t\r\n{}%") {
-		return fmt.Errorf(
-			"invalid websocket endpoint path",
-		)
-	}
-
-	if o.AcceptTimeout <= 0 {
+	// Unlike the sink, the proxy requires bounded accepts and writes.
+	if o.AcceptTimeout == 0 {
 		return fmt.Errorf(
 			"accept timeout must be positive",
 		)
 	}
 
-	if o.ReadHeaderTimeout <= 0 {
-		return fmt.Errorf(
-			"read header timeout must be positive",
-		)
-	}
-
-	if o.WriteTimeout <= 0 {
+	if o.WriteTimeout == 0 {
 		return fmt.Errorf(
 			"write timeout must be positive",
 		)
@@ -256,12 +222,6 @@ func (o DownstreamOptions) Validate() error {
 
 	if err := validateDownstreamTLS(o.TLSConfig); err != nil {
 		return fmt.Errorf("TLS: %w", err)
-	}
-
-	if err := transport.ValidateOriginPatterns(
-		o.OriginPatterns,
-	); err != nil {
-		return fmt.Errorf("origin patterns: %w", err)
 	}
 
 	if err := validateSubprotocols(o.Subprotocols); err != nil {

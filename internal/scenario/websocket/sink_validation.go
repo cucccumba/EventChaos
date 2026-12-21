@@ -16,63 +16,9 @@ func ValidateSink(
 ) (SinkConfig, error) {
 	cfg := SinkConfig{SinkOptions: transport.DefaultSinkOptions()}
 
-	if err := params.ValidateParams(
-		parameters,
-		"listen_address",
-		"path",
-		"accept_timeout",
-		"write_timeout",
-		"read_header_timeout",
-		"max_incoming_message_size",
-		"default_message_type",
-		"origin_patterns",
-		"tls",
-	); err != nil {
-		return cfg, err
-	}
-
 	var err error
-
-	cfg.ListenAddress, err = params.StringParam(
-		parameters,
-		"listen_address",
-		cfg.ListenAddress,
-	)
-	if err != nil {
-		return cfg, err
-	}
-
-	cfg.Path, err = params.StringParam(
-		parameters,
-		"path",
-		cfg.Path,
-	)
-	if err != nil {
-		return cfg, err
-	}
-
-	cfg.AcceptTimeout, err = params.DurationParam(
-		parameters,
-		"accept_timeout",
-		cfg.AcceptTimeout,
-	)
-	if err != nil {
-		return cfg, err
-	}
-
-	cfg.WriteTimeout, err = params.DurationParam(
-		parameters,
-		"write_timeout",
-		cfg.WriteTimeout,
-	)
-	if err != nil {
-		return cfg, err
-	}
-
-	cfg.ReadHeaderTimeout, err = params.DurationParam(
-		parameters,
-		"read_header_timeout",
-		cfg.ReadHeaderTimeout,
+	cfg.ServerOptions, err = parseServerOptions(parameters, cfg.ServerOptions,
+		"max_incoming_message_size", "default_message_type",
 	)
 	if err != nil {
 		return cfg, err
@@ -100,14 +46,6 @@ func ValidateSink(
 		default:
 			return cfg, errors.New("default_message_type must be text or binary")
 		}
-	}
-
-	cfg.OriginPatterns, err = params.StringListParam(
-		parameters,
-		"origin_patterns",
-	)
-	if err != nil {
-		return cfg, err
 	}
 
 	if _, exists := parameters["tls"]; exists {
