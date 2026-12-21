@@ -59,6 +59,24 @@ func checkWindow(t *testing.T, got []event.Event, first, size int) {
 	}
 }
 
+func BenchmarkFullWindow(b *testing.B) {
+	const window = 64
+	tr, err := New(window, 42)
+	if err != nil {
+		b.Fatal(err)
+	}
+	ctx := context.Background()
+	e := testEvent(0)
+	b.ReportAllocs()
+	for b.Loop() {
+		for range window {
+			if _, err := tr.Apply(ctx, e); err != nil {
+				b.Fatal(err)
+			}
+		}
+	}
+}
+
 func TestWindowBoundaries(t *testing.T) {
 	for _, window := range []int{-1, 0, 1} {
 		if _, err := New(window, 42); err == nil {

@@ -1,13 +1,11 @@
 package websocket
 
 import (
-	"errors"
 	"fmt"
-	"net/url"
 
-	runtimeproxy "github.com/cucccumba/eventchaos/internal/proxy/websocket"
 	"github.com/cucccumba/eventchaos/internal/scenario/params"
 	tlsconfig "github.com/cucccumba/eventchaos/internal/scenario/tls"
+	transport "github.com/cucccumba/eventchaos/internal/transport/websocket"
 )
 
 func ValidateProxy(
@@ -15,7 +13,7 @@ func ValidateProxy(
 ) (ProxyConfig, error) {
 	var cfg ProxyConfig
 
-	defaults := runtimeproxy.DefaultOptions()
+	defaults := transport.DefaultProxyOptions()
 
 	upstream, err := params.MapParam(
 		parameters,
@@ -58,22 +56,21 @@ func ValidateProxy(
 		return cfg, fmt.Errorf("downstream: %w", err)
 	}
 
-	if cfg.DrainTimeout < 0 {
-		return cfg, errors.New(
-			"drain_timeout must be non-negative",
-		)
-	}
-
 	if cfg.DrainTimeout == 0 {
 		cfg.DrainTimeout = defaults.DrainTimeout
 	}
 
-	return cfg, cfg.RuntimeOptions().Validate()
+	shared := transport.ProxyOptions{
+		DrainTimeout: cfg.DrainTimeout,
+		Upstream:     cfg.Upstream.ProxyUpstreamOptions,
+		Downstream:   cfg.Downstream.ProxyDownstreamOptions,
+	}
+	return cfg, shared.Validate(cfg.Upstream.TLS != nil)
 }
 
 func validateProxyUpstream(
 	parameters map[string]any,
-	defaults runtimeproxy.UpstreamOptions,
+	defaults transport.ProxyUpstreamOptions,
 ) (ProxyUpstreamConfig, error) {
 	var cfg ProxyUpstreamConfig
 
@@ -100,10 +97,6 @@ func validateProxyUpstream(
 		return cfg, err
 	}
 
-	if err := validateWebSocketURL(cfg.URL); err != nil {
-		return cfg, err
-	}
-
 	cfg.Headers, err = params.StringMapParam(
 		parameters, "headers",
 	)
@@ -111,10 +104,8 @@ func validateProxyUpstream(
 		return cfg, err
 	}
 
-	if err := validateWebSocketHeaders(
-		cfg.Headers,
-	); err != nil {
-		return cfg, err
+	if err := transport.ValidateProxyStaticHeaders(cfg.Headers); err != nil {
+		return cfg, fmt.Errorf("headers: %w", err)
 	}
 
 	cfg.ForwardHeaders, err = params.StringListParam(
@@ -166,7 +157,6 @@ func validateProxyUpstream(
 
 	cfg.TLS, err = validateProxyUpstreamTLS(
 		parameters,
-		cfg.URL,
 	)
 	if err != nil {
 		return cfg, fmt.Errorf("tls: %w", err)
@@ -177,62 +167,13 @@ func validateProxyUpstream(
 
 func validateProxyDownstream(
 	parameters map[string]any,
-	defaults runtimeproxy.DownstreamOptions,
+	defaults transport.ProxyDownstreamOptions,
 ) (ProxyDownstreamConfig, error) {
 	var cfg ProxyDownstreamConfig
-
-	if err := params.ValidateParams(
-		parameters,
-		"listen_address",
-		"path",
-		"accept_timeout",
-		"read_header_timeout",
-		"handshake_write_timeout",
-		"write_timeout",
-		"max_message_size",
-		"max_header_bytes",
-		"read_buffer",
-		"origin_patterns",
-		"subprotocols",
-		"require_subprotocol",
-		"tls",
-	); err != nil {
-		return cfg, err
-	}
-
 	var err error
-
-	cfg.ListenAddress, err = params.StringParam(
-		parameters,
-		"listen_address",
-		defaults.ListenAddress,
-	)
-	if err != nil {
-		return cfg, err
-	}
-
-	cfg.Path, err = params.StringParam(
-		parameters,
-		"path",
-		defaults.Path,
-	)
-	if err != nil {
-		return cfg, err
-	}
-
-	cfg.AcceptTimeout, err = params.DurationParam(
-		parameters,
-		"accept_timeout",
-		defaults.AcceptTimeout,
-	)
-	if err != nil {
-		return cfg, err
-	}
-
-	cfg.ReadHeaderTimeout, err = params.DurationParam(
-		parameters,
-		"read_header_timeout",
-		defaults.ReadHeaderTimeout,
+	cfg.ServerOptions, err = parseServerOptions(parameters, defaults.ServerOptions,
+		"handshake_write_timeout", "max_message_size", "max_header_bytes",
+		"read_buffer", "subprotocols", "require_subprotocol",
 	)
 	if err != nil {
 		return cfg, err
@@ -242,15 +183,6 @@ func validateProxyDownstream(
 		parameters,
 		"handshake_write_timeout",
 		defaults.HandshakeWriteTimeout,
-	)
-	if err != nil {
-		return cfg, err
-	}
-
-	cfg.WriteTimeout, err = params.DurationParam(
-		parameters,
-		"write_timeout",
-		defaults.WriteTimeout,
 	)
 	if err != nil {
 		return cfg, err
@@ -285,14 +217,6 @@ func validateProxyDownstream(
 	cfg.ReadBuffer, err = validateReadBuffer(buffer)
 	if err != nil {
 		return cfg, fmt.Errorf("read_buffer: %w", err)
-	}
-
-	cfg.OriginPatterns, err = params.StringListParam(
-		parameters,
-		"origin_patterns",
-	)
-	if err != nil {
-		return cfg, err
 	}
 
 	cfg.Subprotocols, err = params.StringListParam(
@@ -332,7 +256,6 @@ func validateProxyDownstream(
 
 func validateProxyUpstreamTLS(
 	parameters map[string]any,
-	rawURL string,
 ) (*tlsconfig.Config, error) {
 	if _, exists := parameters["tls"]; !exists {
 		return nil, nil
@@ -344,19 +267,6 @@ func validateProxyUpstreamTLS(
 	)
 	if err != nil {
 		return nil, err
-	}
-
-	parsed, err := url.Parse(rawURL)
-	if err != nil {
-		return nil, errors.New(
-			"invalid websocket URL",
-		)
-	}
-
-	if parsed.Scheme != "wss" {
-		return nil, errors.New(
-			"TLS configuration requires wss scheme",
-		)
 	}
 
 	cfg, err := tlsconfig.Validate(raw)

@@ -13,6 +13,7 @@ import (
 type Transformer struct {
 	window          int
 	buffer          []event.Event
+	positions       []int
 	rng             *rand.Rand
 	reorderedEvents uint64
 
@@ -44,7 +45,7 @@ func NewWithFlushTimeout(
 
 	return &Transformer{
 		window:       window,
-		buffer:       make([]event.Event, 0, window),
+		positions:    make([]int, window),
 		rng:          rand.New(rand.NewSource(seed)),
 		flushTimeout: flushTimeout,
 		now:          time.Now,
@@ -63,8 +64,11 @@ func (t *Transformer) Apply(
 		return nil, context.Cause(ctx)
 	}
 
-	if len(t.buffer) == 0 && t.flushTimeout > 0 {
-		t.flushAt = t.now().Add(t.flushTimeout)
+	if t.buffer == nil {
+		t.buffer = make([]event.Event, 0, t.window)
+		if t.flushTimeout > 0 {
+			t.flushAt = t.now().Add(t.flushTimeout)
+		}
 	}
 
 	t.buffer = append(t.buffer, e)
@@ -116,7 +120,7 @@ func (t *Transformer) drain() []event.Event {
 		return nil
 	}
 
-	positions := make([]int, len(t.buffer))
+	positions := t.positions[:len(t.buffer)]
 
 	for i := range positions {
 		positions[i] = i
@@ -136,6 +140,7 @@ func (t *Transformer) drain() []event.Event {
 		}
 	}
 
+	// The caller may retain this window across subsequent calls.
 	events := t.buffer
 	t.buffer = nil
 	t.flushAt = time.Time{}

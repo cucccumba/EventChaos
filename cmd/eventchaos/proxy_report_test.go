@@ -11,21 +11,25 @@ import (
 
 	"github.com/cucccumba/eventchaos/internal/engine"
 	"github.com/cucccumba/eventchaos/internal/metrics"
-	wsproxy "github.com/cucccumba/eventchaos/internal/proxy/websocket"
+	"github.com/cucccumba/eventchaos/internal/proxy"
 	"github.com/cucccumba/eventchaos/internal/runner"
 )
+
+type testCloseStatus int
+
+func (s testCloseStatus) CloseCode() int { return int(s) }
 
 func TestPrintProxyReport(t *testing.T) {
 	result := runner.Result{
 		Mode: runner.ModeProxy, ScenarioName: "proxy-test", Seed: 42,
-		ProxyStats: &wsproxy.ProxyStats{
+		ProxyStats: &proxy.Stats{
 			Duration: 5 * time.Second, SessionStarted: true, SessionDuration: 3 * time.Second,
-			DownstreamToUpstream: wsproxy.DirectionStats{
+			DownstreamToUpstream: proxy.DirectionStats{
 				Seed:                11,
 				Stats:               engine.Stats{InputEvents: 4, PublishedEvents: 4, Duration: time.Second},
 				DiscardedReadEvents: 1, DiscardedReadBytes: 16,
 			},
-			UpstreamToDownstream: wsproxy.DirectionStats{
+			UpstreamToDownstream: proxy.DirectionStats{
 				Seed: 22,
 				Stats: engine.Stats{
 					InputEvents: 3, PublishedEvents: 6, Duration: 2 * time.Second,
@@ -36,10 +40,10 @@ func TestPrintProxyReport(t *testing.T) {
 				},
 				DiscardedReadEvents: 2, DiscardedReadBytes: 64,
 			},
-			Termination: wsproxy.SessionTermination{
-				Phase: wsproxy.PhaseSession, Reason: wsproxy.TerminationNormalClose,
-				Direction: wsproxy.DownstreamToUpstream, Endpoint: wsproxy.EndpointDownstream,
-				Operation: wsproxy.OperationRead, CloseCode: 1000,
+			Termination: proxy.Termination{
+				Phase: proxy.PhaseSession, Reason: proxy.TerminationNormalClose,
+				Direction: proxy.DownstreamToUpstream, Endpoint: proxy.EndpointDownstream,
+				Operation: proxy.OperationRead, Transport: testCloseStatus(1000),
 			},
 		},
 	}

@@ -1,11 +1,11 @@
 package report
 
 import (
-	wsproxy "github.com/cucccumba/eventchaos/internal/proxy/websocket"
+	"github.com/cucccumba/eventchaos/internal/proxy"
 )
 
 func mapProxyStats(
-	stats wsproxy.ProxyStats,
+	stats proxy.Stats,
 ) ProxyExecutionStats {
 	return ProxyExecutionStats{
 		DurationMs: stats.Duration.Milliseconds(),
@@ -22,14 +22,14 @@ func mapProxyStats(
 			stats.UpstreamToDownstream,
 		),
 
-		Termination: mapTermination(
+		Termination: MapTermination(
 			stats.Termination,
 		),
 	}
 }
 
 func mapDirectionStats(
-	stats wsproxy.DirectionStats,
+	stats proxy.DirectionStats,
 ) DirectionExecutionStats {
 	return DirectionExecutionStats{
 		Seed: stats.Seed,
@@ -43,8 +43,9 @@ func mapDirectionStats(
 	}
 }
 
-func mapTermination(
-	termination wsproxy.SessionTermination,
+// MapTermination selects the fields shared by JSON and text reports.
+func MapTermination(
+	termination proxy.Termination,
 ) TerminationReport {
 	result := TerminationReport{
 		Phase:     string(termination.Phase),
@@ -54,9 +55,10 @@ func mapTermination(
 		Operation: string(termination.Operation),
 	}
 
-	if termination.CloseCode > 0 {
-		code := int(termination.CloseCode)
-		result.CloseCode = &code
+	if status, ok := termination.Transport.(interface{ CloseCode() int }); ok {
+		if code := status.CloseCode(); code > 0 {
+			result.CloseCode = &code
+		}
 	}
 
 	return result

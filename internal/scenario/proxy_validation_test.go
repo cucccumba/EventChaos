@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	runtimeproxy "github.com/cucccumba/eventchaos/internal/proxy/websocket"
+	transport "github.com/cucccumba/eventchaos/internal/transport/websocket"
 )
 
 func TestValidateWebSocketProxy(t *testing.T) {
@@ -116,7 +116,7 @@ proxy:
 	}
 
 	cfg := validated.Proxy.(WebSocketProxyConfig)
-	defaults := runtimeproxy.DefaultOptions()
+	defaults := transport.DefaultProxyOptions()
 
 	if validated.Seed != DefaultSeed {
 		t.Fatal("unexpected default seed")
@@ -147,10 +147,6 @@ proxy:
 		len(cfg.UpstreamToDownstream.Transforms) != 0 {
 		t.Fatal("default pipelines must be empty")
 	}
-
-	if err := cfg.RuntimeOptions().Validate(); err != nil {
-		t.Fatal(err)
-	}
 }
 
 func TestRejectInvalidProxyScenarios(t *testing.T) {
@@ -170,6 +166,8 @@ func TestRejectInvalidProxyScenarios(t *testing.T) {
 		{"zero connect timeout", proxy + "    connect_timeout: 0s"},
 		{"zero read buffer event limit", proxy + "    read_buffer: {max_events: 0}"},
 		{"negative read buffer byte limit", proxy + "  downstream: {read_buffer: {max_bytes: -1}}"},
+		{"reserved static header", proxy + "    headers: {Connection: upgrade}"},
+		{"fragment in URL", "proxy:\n  type: websocket\n  upstream: {url: 'ws://localhost/events#invalid'}"},
 		{"duplicate header names", proxy + "    headers: {X-Test: first, x-test: second}"},
 		{"duplicate forwarded headers", proxy + "    forward_headers: [X-Test, x-test]"},
 		{"wildcard header forwarding", proxy + "    forward_headers: ['*']"},

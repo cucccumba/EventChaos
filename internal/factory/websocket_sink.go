@@ -5,12 +5,8 @@ import (
 	"crypto/tls"
 	"fmt"
 
-	ws "github.com/coder/websocket"
-
 	"github.com/cucccumba/eventchaos/internal/engine"
 	"github.com/cucccumba/eventchaos/internal/scenario"
-
-	wsconfig "github.com/cucccumba/eventchaos/internal/scenario/websocket"
 	wssink "github.com/cucccumba/eventchaos/internal/sink/websocket"
 )
 
@@ -32,31 +28,7 @@ func buildWebSocketSink(
 		}
 	}
 
-	messageType, err := buildDefaultMessageType(
-		cfg.DefaultMessageType,
-	)
-	if err != nil {
-		return nil, nil, err
-	}
-
-	options := wssink.Options{
-		ListenAddress: cfg.ListenAddress,
-		Path:          cfg.Path,
-
-		AcceptTimeout:     cfg.AcceptTimeout,
-		WriteTimeout:      cfg.WriteTimeout,
-		ReadHeaderTimeout: cfg.ReadHeaderTimeout,
-
-		MaxIncomingMessageSize: cfg.MaxIncomingMessageSize,
-		DefaultMessageType:     messageType,
-
-		TLSConfig: tlsConfig,
-
-		OriginPatterns: append(
-			[]string(nil),
-			cfg.OriginPatterns...,
-		),
-	}
+	options := wssink.Options{SinkOptions: cfg.SinkOptions, TLSConfig: tlsConfig}
 
 	sink, err := wssink.New(ctx, options)
 	if err != nil {
@@ -67,22 +39,4 @@ func buildWebSocketSink(
 	}
 
 	return sink, sink.Close, nil
-}
-
-func buildDefaultMessageType(
-	value string,
-) (ws.MessageType, error) {
-	switch wsconfig.MessageType(value) {
-	case wsconfig.MessageText:
-		return ws.MessageText, nil
-
-	case wsconfig.MessageBinary:
-		return ws.MessageBinary, nil
-
-	default:
-		return 0, fmt.Errorf(
-			"unsupported default message type: %q",
-			value,
-		)
-	}
 }

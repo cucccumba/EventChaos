@@ -283,7 +283,7 @@ func TestProxyUnresponsiveClosePeer(t *testing.T) {
 			t.Fatal("unexpected termination endpoint")
 		}
 
-		if termination.CloseCode != ws.StatusNormalClosure {
+		if termination.Transport != CloseStatus(ws.StatusNormalClosure) {
 			t.Fatal("original close code was lost")
 		}
 

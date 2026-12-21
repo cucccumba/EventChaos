@@ -11,7 +11,7 @@ import (
 	"time"
 
 	"github.com/cucccumba/eventchaos/internal/engine"
-	wsproxy "github.com/cucccumba/eventchaos/internal/proxy/websocket"
+	"github.com/cucccumba/eventchaos/internal/proxy"
 	"github.com/cucccumba/eventchaos/internal/scenario"
 )
 
@@ -124,7 +124,7 @@ func TestRunProxyCancellation(t *testing.T) {
 	}
 
 	if result.ProxyStats.Termination.Reason !=
-		wsproxy.TerminationCanceled {
+		proxy.TerminationCanceled {
 		t.Fatal("unexpected termination reason")
 	}
 
@@ -181,7 +181,7 @@ func TestRunProxyAcceptTimeout(t *testing.T) {
 	}
 
 	if result.ProxyStats.Termination.Reason !=
-		wsproxy.TerminationAcceptTimeout {
+		proxy.TerminationAcceptTimeout {
 		t.Fatal("unexpected termination reason")
 	}
 }

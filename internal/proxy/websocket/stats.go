@@ -1,45 +1,34 @@
 package websocket
 
 import (
-	"time"
-
-	"github.com/cucccumba/eventchaos/internal/engine"
+	ws "github.com/coder/websocket"
+	"github.com/cucccumba/eventchaos/internal/proxy"
 	"github.com/cucccumba/eventchaos/internal/proxy/websocket/session"
 )
 
-type ProxyStats struct {
-	Seed int64
+type ProxyStats = proxy.Stats
+type DirectionStats = proxy.DirectionStats
 
-	Duration time.Duration
+type CloseStatus ws.StatusCode
 
-	SessionStarted  bool
-	SessionDuration time.Duration
+func (s CloseStatus) CloseCode() int { return int(s) }
 
-	DownstreamToUpstream DirectionStats
-	UpstreamToDownstream DirectionStats
-
-	Termination SessionTermination
+func terminationStats(t session.SessionTermination) proxy.Termination {
+	result := proxy.Termination{
+		Phase:     t.Phase,
+		Reason:    t.Reason,
+		Direction: t.Direction,
+		Endpoint:  t.Endpoint,
+		Operation: t.Operation,
+		Err:       t.Err,
+	}
+	if t.CloseCode > 0 {
+		result.Transport = CloseStatus(t.CloseCode)
+	}
+	return result
 }
 
-type DirectionStats struct {
-	Seed  int64
-	Stats engine.Stats
-
-	DiscardedReadEvents uint64
-	DiscardedReadBytes  int64
-}
-
-func (s ProxyStats) TotalInputEvents() uint64 {
-	return s.DownstreamToUpstream.Stats.InputEvents +
-		s.UpstreamToDownstream.Stats.InputEvents
-}
-
-func (s ProxyStats) TotalPublishedEvents() uint64 {
-	return s.DownstreamToUpstream.Stats.PublishedEvents +
-		s.UpstreamToDownstream.Stats.PublishedEvents
-}
-
-func (s *DirectionStats) setResult(result session.DirectionResult) {
+func setResult(s *DirectionStats, result session.DirectionResult) {
 	s.Stats = result.Stats
 	s.DiscardedReadEvents = result.Discarded.Events
 	s.DiscardedReadBytes = result.Discarded.Bytes

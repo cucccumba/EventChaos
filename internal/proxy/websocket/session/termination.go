@@ -6,16 +6,17 @@ import (
 	"fmt"
 
 	ws "github.com/coder/websocket"
+	"github.com/cucccumba/eventchaos/internal/proxy"
 	transport "github.com/cucccumba/eventchaos/internal/transport/websocket"
 )
 
 var ErrProxyClosed = errors.New("websocket proxy is closed")
 
-type TerminationReason string
+type TerminationReason = proxy.TerminationReason
 
 const (
-	TerminationNormalClose        TerminationReason = "normal_close"
-	TerminationCanceled           TerminationReason = "canceled"
+	TerminationNormalClose                          = proxy.TerminationNormalClose
+	TerminationCanceled                             = proxy.TerminationCanceled
 	TerminationDeadlineExceeded   TerminationReason = "deadline_exceeded"
 	TerminationProxyClosed        TerminationReason = "proxy_closed"
 	TerminationBufferOverflow     TerminationReason = "buffer_overflow"
@@ -27,25 +28,25 @@ const (
 	TerminationTransformerFailure TerminationReason = "transformer_failure"
 	TerminationUnexpectedClose    TerminationReason = "unexpected_close"
 	TerminationInternalFailure    TerminationReason = "internal_failure"
-	TerminationMaxInputEvents     TerminationReason = "max_input_events"
-	TerminationMaxPublishedEvents TerminationReason = "max_published_events"
+	TerminationMaxInputEvents                       = proxy.TerminationMaxInputEvents
+	TerminationMaxPublishedEvents                   = proxy.TerminationMaxPublishedEvents
 )
 
-type Endpoint string
+type Endpoint = proxy.Endpoint
 
 const (
-	EndpointDownstream Endpoint = "downstream"
-	EndpointUpstream   Endpoint = "upstream"
+	EndpointDownstream = proxy.EndpointDownstream
+	EndpointUpstream   = proxy.EndpointUpstream
 )
 
-type Operation string
+type Operation = proxy.Operation
 
 const (
-	OperationRead      Operation = "read"
-	OperationWrite     Operation = "write"
-	OperationTransform Operation = "transform"
-	OperationConvert   Operation = "convert"
-	OperationDrain     Operation = "drain"
+	OperationRead      = proxy.OperationRead
+	OperationWrite     = proxy.OperationWrite
+	OperationTransform = proxy.OperationTransform
+	OperationConvert   = proxy.OperationConvert
+	OperationDrain     = proxy.OperationDrain
 )
 
 type OperationError struct {
@@ -105,19 +106,17 @@ type SessionTermination struct {
 	Err error
 }
 
-type TerminationPhase string
+type TerminationPhase = proxy.TerminationPhase
 
 const (
-	PhaseStartup         TerminationPhase = "startup"
-	PhaseAccept          TerminationPhase = "accept"
-	PhaseUpstreamConnect TerminationPhase = "upstream_connect"
-	PhaseSession         TerminationPhase = "session"
+	PhaseStartup         = proxy.PhaseStartup
+	PhaseAccept          = proxy.PhaseAccept
+	PhaseUpstreamConnect = proxy.PhaseUpstreamConnect
+	PhaseSession         = proxy.PhaseSession
 )
 
 func (t SessionTermination) IsNormal() bool {
-	return t.Reason == TerminationNormalClose ||
-		t.Reason == TerminationMaxInputEvents ||
-		t.Reason == TerminationMaxPublishedEvents
+	return t.Reason.IsNormal()
 }
 
 func operationEndpoint(
