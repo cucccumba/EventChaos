@@ -37,7 +37,7 @@ func buildWebSocketInitialization(
 			)
 		}
 
-		matcher, err := buildResponseMatcher(
+		successMatcher, rejectMatcher, err := buildResponseMatchers(
 			step.Response,
 		)
 		if err != nil {
@@ -51,7 +51,8 @@ func buildWebSocketInitialization(
 			options.Steps,
 			transport.InitializationStep{
 				Message:         message,
-				Matcher:         matcher,
+				SuccessMatcher:  successMatcher,
+				RejectMatcher:   rejectMatcher,
 				ResponseTimeout: step.ResponseTimeout,
 			},
 		)
@@ -86,31 +87,35 @@ func buildInitialMessage(
 	return message, message.Validate()
 }
 
-func buildResponseMatcher(
+func buildResponseMatchers(
 	cfg config.MatcherConfig,
-) (transport.ResponseMatcher, error) {
+) (
+	success transport.ResponseMatcher,
+	reject transport.ResponseMatcher,
+	err error,
+) {
 	switch c := cfg.(type) {
 	case nil:
-		return nil, nil
+		return nil, nil, nil
 
 	case config.ExactMatcherConfig:
 		return transport.PayloadMatcherAdapter{
 			Matcher: matcher.ExactMatcher{
 				Expected: bytes.Clone(c.Expected),
 			},
-		}, nil
+		}, nil, nil
 
 	case config.ContainsMatcherConfig:
 		return transport.PayloadMatcherAdapter{
 			Matcher: matcher.ContainsMatcher{
 				Expected: bytes.Clone(c.Expected),
 			},
-		}, nil
+		}, nil, nil
 
 	case config.RegexMatcherConfig:
 		pattern, err := regexp.Compile(c.Pattern)
 		if err != nil {
-			return nil, fmt.Errorf(
+			return nil, nil, fmt.Errorf(
 				"invalid regex pattern",
 			)
 		}
@@ -120,44 +125,28 @@ func buildResponseMatcher(
 				Pattern: pattern,
 			},
 			TextOnly: true,
-		}, nil
+		}, nil, nil
 
 	case config.JSONMatcherConfig:
-		return transport.JSONMatcher{
-			MatchConditions: buildJSONConditions(
-				c.MatchConditions,
-			),
-			RejectConditions: buildJSONConditions(
-				c.RejectConditions,
-			),
-		}, nil
+		success, err = buildJSONMatcher(c.MatchConditions)
+		if err != nil || len(c.RejectConditions) == 0 {
+			return success, nil, err
+		}
+		reject, err = buildJSONMatcher(c.RejectConditions)
+		return success, reject, err
 
 	default:
-		return nil, fmt.Errorf(
+		return nil, nil, fmt.Errorf(
 			"unsupported matcher config: %T",
 			cfg,
 		)
 	}
 }
 
-func buildJSONConditions(
-	configs []config.JSONConditionConfig,
-) []transport.JSONCondition {
-	result := make(
-		[]transport.JSONCondition,
-		0,
-		len(configs),
-	)
-
-	for _, cfg := range configs {
-		result = append(
-			result,
-			transport.JSONCondition{
-				Path:     cfg.Path,
-				Expected: bytes.Clone(cfg.Expected),
-			},
-		)
+func buildJSONMatcher(conditions []config.JSONConditionConfig) (transport.ResponseMatcher, error) {
+	m, err := matcher.NewJSONMatcher(conditions)
+	if err != nil {
+		return nil, err
 	}
-
-	return result
+	return transport.PayloadMatcherAdapter{Matcher: m, TextOnly: true}, nil
 }

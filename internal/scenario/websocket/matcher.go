@@ -5,8 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
-	"strings"
 
+	"github.com/cucccumba/eventchaos/internal/matcher"
 	"github.com/cucccumba/eventchaos/internal/scenario/params"
 )
 
@@ -39,10 +39,7 @@ type JSONMatcherConfig struct {
 
 func (JSONMatcherConfig) matcherConfig() {}
 
-type JSONConditionConfig struct {
-	Path     string
-	Expected json.RawMessage
-}
+type JSONConditionConfig = matcher.JSONCondition
 
 func validateMatcher(
 	parameters map[string]any,
@@ -244,12 +241,8 @@ func validateJSONCondition(
 		return cfg, err
 	}
 
-	for _, part := range strings.Split(path, ".") {
-		if strings.TrimSpace(part) == "" {
-			return cfg, errors.New(
-				"invalid JSON condition path",
-			)
-		}
+	if _, err := matcher.ParseJSONPath(path); err != nil {
+		return cfg, err
 	}
 
 	expected, exists := parameters["expected"]

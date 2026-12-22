@@ -13,7 +13,8 @@ import (
 
 type InitializationStep struct {
 	Message         InitialMessage
-	Matcher         ResponseMatcher
+	SuccessMatcher  ResponseMatcher
+	RejectMatcher   ResponseMatcher
 	ResponseTimeout time.Duration
 }
 
@@ -22,17 +23,26 @@ func (s InitializationStep) Validate() error {
 		return err
 	}
 
-	if s.Matcher == nil {
+	if s.SuccessMatcher == nil {
+		if s.RejectMatcher != nil {
+			return fmt.Errorf("reject matcher requires a success matcher")
+		}
 		return nil
 	}
 
 	if s.ResponseTimeout <= 0 {
-		return fmt.Errorf(
-			"response timeout must be positive",
-		)
+		return fmt.Errorf("response timeout must be positive")
 	}
 
-	return s.Matcher.Validate()
+	if err := s.SuccessMatcher.Validate(); err != nil {
+		return err
+	}
+
+	if s.RejectMatcher != nil {
+		return s.RejectMatcher.Validate()
+	}
+
+	return nil
 }
 
 type InitializationOptions struct {
@@ -50,7 +60,7 @@ func (o InitializationOptions) Validate() error {
 			)
 		}
 
-		if step.Matcher != nil {
+		if step.SuccessMatcher != nil {
 			if o.MaxPendingEvents <= 0 {
 				return fmt.Errorf(
 					"maximum pending events must be positive",
@@ -129,7 +139,7 @@ func Initialize(
 			)
 		}
 
-		if step.Matcher == nil {
+		if step.SuccessMatcher == nil {
 			continue
 		}
 
@@ -141,7 +151,8 @@ func Initialize(
 		err := awaitResponse(
 			responseCtx,
 			conn,
-			step.Matcher,
+			step.SuccessMatcher,
+			step.RejectMatcher,
 			&buffer,
 		)
 
@@ -161,7 +172,8 @@ func Initialize(
 func awaitResponse(
 	ctx context.Context,
 	conn *ws.Conn,
-	matcher ResponseMatcher,
+	successMatcher ResponseMatcher,
+	rejectMatcher ResponseMatcher,
 	buffer *pendingBuffer,
 ) error {
 	for {
@@ -178,10 +190,18 @@ func awaitResponse(
 			return fmt.Errorf("read response: %w", err)
 		}
 
-		matched, err := matcher.Match(
-			messageType,
-			payload,
-		)
+		if rejectMatcher != nil {
+			matched, err := rejectMatcher.Match(messageType, payload)
+			if err != nil {
+				return fmt.Errorf("%w: %w", ErrResponseMatching, err)
+			}
+
+			if matched {
+				return ErrInitializationRejected
+			}
+		}
+
+		matched, err := successMatcher.Match(messageType, payload)
 
 		if err != nil {
 			return fmt.Errorf(

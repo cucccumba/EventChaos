@@ -215,7 +215,7 @@ response:
 
 ### JSON
 
-Matches JSON object fields using dot-separated paths.
+Use a dotted field path or a [JSONPath expression](https://www.rfc-editor.org/rfc/rfc9535.html) in both `match` and `reject`.
 
 ```yaml
 response:
@@ -238,7 +238,26 @@ If all configured reject conditions are satisfied, initialization fails. Reject 
 
 Expected values preserve JSON-compatible types, including strings, numbers, booleans, and null.
 
-Array indexing and full JSONPath expressions are not supported.
+| Path | Selected values |
+|---|---|
+| `status` | Top-level status |
+| `response.status` or `$.response.status` | Nested status |
+| `events[0].type` or `$.events[0].type` | Type of the first event |
+| `$.events[*].type` | Types of all events that have a type |
+| `$.events[?(@.active)]` | Whole event objects with an `active` field, including `false` and `null` |
+| `$.events[?(@.active == true)].type` | Types of events whose `active` field is `true` |
+
+A condition passes when at least one selected value equals `expected`. An empty selection never matches, even if `expected` is `null`. Each condition is evaluated independently, so different events can satisfy different conditions. To check two fields on the same event, use a filter.
+
+```yaml
+response:
+  type: json
+  match:
+    - path: '$.events[?(@.active == true)].type'
+      expected: subscribed
+```
+
+Use bracket notation for literal keys containing JSONPath syntax, for example `$['event.type']`.
 
 Numeric equality currently depends on JSON number representation. For example, `1` and `1.0` may not match.
 

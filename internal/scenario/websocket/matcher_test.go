@@ -69,6 +69,7 @@ func TestValidateMatcherErrors(t *testing.T) {
 		{"missing match", map[string]any{"type": "json"}, "JSON matcher requires match conditions"},
 		{"missing condition expected", map[string]any{"type": "json", "match": []any{map[string]any{"path": "ok"}}}, "match[0]: expected is required"},
 		{"invalid path", map[string]any{"type": "json", "match": validMatch, "reject": []any{map[string]any{"path": "event..id", "expected": nil}}}, "reject[0]: invalid JSON condition path"},
+		{"invalid JSONPath", map[string]any{"type": "json", "match": []any{map[string]any{"path": "$.events[", "expected": true}}}, "match[0]: invalid JSON condition path"},
 		{"unknown condition parameter", map[string]any{"type": "json", "match": []any{map[string]any{"path": "ok", "expected": true, "extra": true}}}, "match[0]: unknown parameters: extra"},
 	}
 	for _, tt := range tests {

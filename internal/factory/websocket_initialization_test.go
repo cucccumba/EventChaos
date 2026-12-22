@@ -15,29 +15,38 @@ import (
 
 func TestBuildWebSocketInitialization(t *testing.T) {
 	exact, contains := []byte("ready"), []byte("ack")
-	match, reject := []byte("true"), []byte("false")
+	jsonMatcher := func(expected string) transport.ResponseMatcher {
+		m, err := matcher.NewJSONMatcher([]matcher.JSONCondition{{Path: "ok", Expected: []byte(expected)}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return transport.PayloadMatcherAdapter{Matcher: m, TextOnly: true}
+	}
 	tests := []struct {
 		name        string
 		messageType config.MessageType
 		wantType    ws.MessageType
 		payload     string
 		response    config.MatcherConfig
-		wantMatcher transport.ResponseMatcher
+		wantSuccess transport.ResponseMatcher
+		wantReject  transport.ResponseMatcher
 	}{
+		{"send only", config.MessageText, ws.MessageText, "hello", nil, nil, nil},
 		{"exact", config.MessageText, ws.MessageText, "hello",
-			config.ExactMatcherConfig{Expected: exact}, transport.PayloadMatcherAdapter{Matcher: matcher.ExactMatcher{Expected: []byte("ready")}}},
+			config.ExactMatcherConfig{Expected: exact}, transport.PayloadMatcherAdapter{Matcher: matcher.ExactMatcher{Expected: []byte("ready")}}, nil},
 		{"contains", config.MessageBinary, ws.MessageBinary, "\x00\xff",
-			config.ContainsMatcherConfig{Expected: contains}, transport.PayloadMatcherAdapter{Matcher: matcher.ContainsMatcher{Expected: []byte("ack")}}},
+			config.ContainsMatcherConfig{Expected: contains}, transport.PayloadMatcherAdapter{Matcher: matcher.ContainsMatcher{Expected: []byte("ack")}}, nil},
 		{"regex", config.MessageText, ws.MessageText, "start",
-			config.RegexMatcherConfig{Pattern: "^ok$"}, transport.PayloadMatcherAdapter{Matcher: matcher.RegexMatcher{Pattern: regexp.MustCompile("^ok$")}, TextOnly: true}},
+			config.RegexMatcherConfig{Pattern: "^ok$"}, transport.PayloadMatcherAdapter{Matcher: matcher.RegexMatcher{Pattern: regexp.MustCompile("^ok$")}, TextOnly: true}, nil},
 		{"json", config.MessageText, ws.MessageText, "subscribe",
 			config.JSONMatcherConfig{
-				MatchConditions:  []config.JSONConditionConfig{{Path: "ok", Expected: match}},
-				RejectConditions: []config.JSONConditionConfig{{Path: "ok", Expected: reject}},
-			}, transport.JSONMatcher{
-				MatchConditions:  []transport.JSONCondition{{Path: "ok", Expected: []byte("true")}},
-				RejectConditions: []transport.JSONCondition{{Path: "ok", Expected: []byte("false")}},
-			}},
+				MatchConditions: []config.JSONConditionConfig{{Path: "ok", Expected: []byte("true")}},
+			}, jsonMatcher("true"), nil},
+		{"json with rejection", config.MessageText, ws.MessageText, "subscribe",
+			config.JSONMatcherConfig{
+				MatchConditions:  []config.JSONConditionConfig{{Path: "ok", Expected: []byte("true")}},
+				RejectConditions: []config.JSONConditionConfig{{Path: "ok", Expected: []byte("false")}},
+			}, jsonMatcher("true"), jsonMatcher("false")},
 	}
 
 	for _, tt := range tests {
@@ -62,13 +71,17 @@ func TestBuildWebSocketInitialization(t *testing.T) {
 				response.Expected[0]++
 			case config.JSONMatcherConfig:
 				response.MatchConditions[0].Expected[0]++
-				response.RejectConditions[0].Expected[0]++
+				if len(response.RejectConditions) > 0 {
+					response.RejectConditions[0].Expected[0]++
+				}
 			}
 			want := transport.InitializationOptions{
 				MaxPendingEvents: 2, MaxPendingBytes: 128,
 				Steps: []transport.InitializationStep{{
-					Message: transport.InitialMessage{Type: tt.wantType, Payload: []byte(tt.payload)},
-					Matcher: tt.wantMatcher, ResponseTimeout: time.Second,
+					Message:         transport.InitialMessage{Type: tt.wantType, Payload: []byte(tt.payload)},
+					SuccessMatcher:  tt.wantSuccess,
+					RejectMatcher:   tt.wantReject,
+					ResponseTimeout: time.Second,
 				}},
 			}
 			if !reflect.DeepEqual(got, want) {
