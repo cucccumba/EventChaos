@@ -188,7 +188,7 @@ func TestProxyMaxInputEvents(t *testing.T) {
 func TestProxyTimedFlushReachesPublishedLimit(t *testing.T) {
 	ctx := limitTestContext(t)
 	client, peer, done := newLimitedChaosProxy(t, ctx, func(o *Options) {
-		o.DownstreamToUpstream.TransformerFactory = timedReorderFactory(50 * time.Millisecond)
+		o.DownstreamToUpstream.PipelineStepFactory = timedReorderFactory(50 * time.Millisecond)
 	}, 0, 1)
 	writeMessage(t, ctx, client, ws.MessageText, []byte("A1"))
 	assertMessage(t, ctx, peer, ws.MessageText, []byte("A1"))
@@ -203,12 +203,12 @@ func TestProxyMaxPublishedEvents(t *testing.T) {
 }
 
 func bufferBothDirections(o *Options) {
-	factory := func(seed int64) ([]engine.Transformer, error) {
+	factory := func(seed int64) ([]engine.PipelineStep, error) {
 		tr, err := reorder.New(3, seed)
-		return []engine.Transformer{tr}, err
+		return []engine.PipelineStep{{Transformer: tr}}, err
 	}
-	o.DownstreamToUpstream.TransformerFactory = factory
-	o.UpstreamToDownstream.TransformerFactory = factory
+	o.DownstreamToUpstream.PipelineStepFactory = factory
+	o.UpstreamToDownstream.PipelineStepFactory = factory
 }
 
 func TestProxyMaxInputEventsFlush(t *testing.T) {
@@ -237,12 +237,12 @@ func TestProxyConcurrentPublicationLimit(t *testing.T) {
 	ctx := limitTestContext(t)
 	ready := make(chan struct{}, 2)
 	release := make(chan struct{})
-	factory := func(seed int64) ([]engine.Transformer, error) {
-		return []engine.Transformer{&publicationBarrier{ready: ready, release: release}}, nil
+	factory := func(seed int64) ([]engine.PipelineStep, error) {
+		return []engine.PipelineStep{{Transformer: &publicationBarrier{ready: ready, release: release}}}, nil
 	}
 	client, peer, done := newLimitedChaosProxy(t, ctx, func(o *Options) {
-		o.DownstreamToUpstream.TransformerFactory = factory
-		o.UpstreamToDownstream.TransformerFactory = factory
+		o.DownstreamToUpstream.PipelineStepFactory = factory
+		o.UpstreamToDownstream.PipelineStepFactory = factory
 	}, 0, 1)
 	writeMessage(t, ctx, client, ws.MessageText, []byte("request"))
 	writeMessage(t, ctx, peer, ws.MessageText, []byte("reply"))

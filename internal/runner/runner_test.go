@@ -454,7 +454,7 @@ func TestExecuteErrors(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cfg.Transforms = []scenario.TransformerConfig{nil}
+	cfg.Transforms = []scenario.TransformerStepConfig{{Transformer: nil}}
 	_, err = Execute(ctx, cfg, io.Discard)
 	if err == nil || !strings.Contains(err.Error(), "build transformer 0") {
 		t.Fatalf("invalid transformer: got %v", err)

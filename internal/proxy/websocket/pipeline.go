@@ -6,14 +6,14 @@ import (
 	"github.com/cucccumba/eventchaos/internal/engine"
 )
 
-// TransformerFactory must create fresh transformer instances
-// on every invocation.
-type TransformerFactory func(
+// PipelineStepFactory must create fresh pipeline
+// steps on every invocation.
+type PipelineStepFactory func(
 	seed int64,
-) ([]engine.Transformer, error)
+) ([]engine.PipelineStep, error)
 
 type DirectionOptions struct {
-	TransformerFactory TransformerFactory
+	PipelineStepFactory PipelineStepFactory
 }
 
 func buildPipeline(
@@ -21,32 +21,29 @@ func buildPipeline(
 	options DirectionOptions,
 	seed int64,
 ) (*engine.Pipeline, error) {
-	if options.TransformerFactory == nil {
-		return engine.NewPipeline(), nil
+	if options.PipelineStepFactory == nil {
+		return engine.NewPipelineWithSteps()
 	}
 
-	transformers, err :=
-		options.TransformerFactory(seed)
-
+	steps, err := options.PipelineStepFactory(seed)
 	if err != nil {
 		return nil, fmt.Errorf(
-			"%s: build transformers: %w",
+			"%s: build pipeline steps: %w",
 			direction,
 			err,
 		)
 	}
 
-	for i, transformer := range transformers {
-		if transformer == nil {
-			return nil, fmt.Errorf(
-				"%s: transformer %d is nil",
-				direction,
-				i,
-			)
-		}
+	pipeline, err := engine.NewPipelineWithSteps(
+		steps...,
+	)
+	if err != nil {
+		return nil, fmt.Errorf(
+			"%s: build pipeline: %w",
+			direction,
+			err,
+		)
 	}
 
-	return engine.NewPipeline(
-		transformers...,
-	), nil
+	return pipeline, nil
 }

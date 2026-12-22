@@ -50,7 +50,7 @@ type ValidatedScenario struct {
 	MaxPublishedEvents uint64
 	MaxDuration        time.Duration
 	Source             SourceConfig
-	Transforms         []TransformerConfig
+	Transforms         []TransformerStepConfig
 	Sink               SinkConfig
 	Proxy              ProxyConfig
 }

@@ -12,38 +12,6 @@ import (
 	"github.com/cucccumba/eventchaos/internal/transform/sync_delay"
 )
 
-func BuildTransformers(
-	configs []scenario.TransformerConfig,
-	seed int64,
-) ([]engine.Transformer, error) {
-	rng := rand.New(rand.NewSource(seed))
-
-	transformers := make(
-		[]engine.Transformer,
-		0,
-		len(configs),
-	)
-
-	for i, cfg := range configs {
-		transformer, err := buildTransformer(
-			cfg,
-			rng.Int63(),
-		)
-		if err != nil {
-			return nil, fmt.Errorf(
-				"build transformer %d (%T): %w",
-				i,
-				cfg,
-				err,
-			)
-		}
-
-		transformers = append(transformers, transformer)
-	}
-
-	return transformers, nil
-}
-
 func buildTransformer(
 	cfg scenario.TransformerConfig,
 	seed int64,

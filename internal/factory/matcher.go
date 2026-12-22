@@ -154,6 +154,11 @@ func buildEventMatcher(
 		m = matcher.NotMatcher{
 			Matcher: child,
 		}
+	default:
+		return nil, fmt.Errorf(
+			"unsupported event matcher config: %T",
+			cfg,
+		)
 	}
 
 	if err := m.Validate(); err != nil {

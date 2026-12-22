@@ -96,7 +96,7 @@ func (s *Scenario) validateStreamingMode(
 		return fmt.Errorf("sink: %w", err)
 	}
 
-	transforms, err := validateTransformers(
+	transforms, err := validateTransformerSteps(
 		s.Transforms,
 	)
 	if err != nil {
@@ -108,34 +108,6 @@ func (s *Scenario) validateStreamingMode(
 	result.Transforms = transforms
 
 	return nil
-}
-
-func validateTransformers(
-	components []ComponentConfig,
-) ([]TransformerConfig, error) {
-	result := make(
-		[]TransformerConfig,
-		0,
-		len(components),
-	)
-
-	for i, component := range components {
-		transformer, err := validateTransformer(
-			component,
-		)
-		if err != nil {
-			return nil, fmt.Errorf(
-				"[%d] (%s): %w",
-				i,
-				component.Type,
-				err,
-			)
-		}
-
-		result = append(result, transformer)
-	}
-
-	return result, nil
 }
 
 func validateSource(

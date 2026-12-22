@@ -80,7 +80,7 @@ type ProxyConfig interface {
 }
 
 type ProxyDirectionConfig struct {
-	Transforms []TransformerConfig
+	Transforms []TransformerStepConfig
 }
 
 type WebSocketProxyConfig struct {

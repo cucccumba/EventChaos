@@ -133,15 +133,15 @@ func TestValidateDefaults(t *testing.T) {
 		t.Fatalf("unexpected source: %#v", result.Source)
 	}
 
-	expected := []TransformerConfig{
-		DuplicateConfig{Probability: 0.2},
-		DropConfig{Probability: 0.05},
-		ReorderConfig{Window: 5},
-		SyncDelayConfig{
+	expected := []TransformerStepConfig{
+		{Transformer: DuplicateConfig{Probability: 0.2}},
+		{Transformer: DropConfig{Probability: 0.05}},
+		{Transformer: ReorderConfig{Window: 5}},
+		{Transformer: SyncDelayConfig{
 			Probability: 0.5,
 			MinDelay:    100 * time.Millisecond,
 			MaxDelay:    500 * time.Millisecond,
-		},
+		}},
 	}
 
 	if !reflect.DeepEqual(result.Transforms, expected) {
@@ -208,10 +208,10 @@ func TestValidateTransformerOrder(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	expected := []TransformerConfig{
-		DropConfig{Probability: 0.1},
-		DuplicateConfig{Probability: 1},
-		DropConfig{Probability: 0},
+	expected := []TransformerStepConfig{
+		{Transformer: DropConfig{Probability: 0.1}},
+		{Transformer: DuplicateConfig{Probability: 1}},
+		{Transformer: DropConfig{Probability: 0}},
 	}
 
 	if !reflect.DeepEqual(result.Transforms, expected) {
@@ -255,7 +255,7 @@ func TestValidateReorderFlushTimeout(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if got := result.Transforms[0].(ReorderConfig).FlushTimeout; got != tt.want {
+			if got := result.Transforms[0].Transformer.(ReorderConfig).FlushTimeout; got != tt.want {
 				t.Errorf("FlushTimeout = %v, want %v", got, tt.want)
 			}
 		})
@@ -446,11 +446,11 @@ func TestValidateCustomSyncDelay(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []TransformerConfig{SyncDelayConfig{
+	want := []TransformerStepConfig{{Transformer: SyncDelayConfig{
 		Probability: 0.75,
 		MinDelay:    25 * time.Millisecond,
 		MaxDelay:    2 * time.Second,
-	}}
+	}}}
 	if !reflect.DeepEqual(result.Transforms, want) {
 		t.Fatalf("transforms = %#v, want %#v", result.Transforms, want)
 	}

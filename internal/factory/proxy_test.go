@@ -150,11 +150,9 @@ func TestBuildProxyInvalidTransformer(t *testing.T) {
 	cfg := validProxyConfig(t)
 
 	cfg.UpstreamToDownstream.Transforms =
-		[]scenario.TransformerConfig{
-			scenario.DuplicateConfig{
-				Probability: 2,
-			},
-		}
+		[]scenario.TransformerStepConfig{{Transformer: scenario.DuplicateConfig{
+			Probability: 2,
+		}}}
 
 	proxy, cleanup, err := BuildProxy(
 		t.Context(),
@@ -328,8 +326,8 @@ func TestBuildWebSocketProxyOptions(t *testing.T) {
 		t.Fatal(err)
 	}
 	if options.Seed != 123 || options.DrainTimeout != cfg.DrainTimeout ||
-		options.DownstreamToUpstream.TransformerFactory == nil ||
-		options.UpstreamToDownstream.TransformerFactory == nil {
+		options.DownstreamToUpstream.PipelineStepFactory == nil ||
+		options.UpstreamToDownstream.PipelineStepFactory == nil {
 		t.Fatal("missing proxy settings")
 	}
 	cfg.Upstream.Headers["x-test"] = "changed"

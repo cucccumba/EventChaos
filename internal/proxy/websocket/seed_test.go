@@ -106,16 +106,16 @@ func TestProxyPassesDirectionalSeeds(t *testing.T) {
 	options.Downstream.ListenAddress =
 		"127.0.0.1:0"
 
-	options.DownstreamToUpstream.TransformerFactory =
-		func(seed int64) ([]engine.Transformer, error) {
+	options.DownstreamToUpstream.PipelineStepFactory =
+		func(seed int64) ([]engine.PipelineStep, error) {
 			downstreamSeed = seed
 			downstreamCalls++
 
 			return nil, nil
 		}
 
-	options.UpstreamToDownstream.TransformerFactory =
-		func(seed int64) ([]engine.Transformer, error) {
+	options.UpstreamToDownstream.PipelineStepFactory =
+		func(seed int64) ([]engine.PipelineStep, error) {
 			upstreamSeed = seed
 			upstreamCalls++
 
@@ -174,8 +174,8 @@ func TestDirectionalSeedIndependentOfOtherPipeline(
 	options.Downstream.ListenAddress =
 		"127.0.0.1:0"
 
-	options.UpstreamToDownstream.TransformerFactory =
-		func(seed int64) ([]engine.Transformer, error) {
+	options.UpstreamToDownstream.PipelineStepFactory =
+		func(seed int64) ([]engine.PipelineStep, error) {
 			capturedSeed = seed
 
 			return nil, nil
@@ -189,8 +189,8 @@ func TestDirectionalSeedIndependentOfOtherPipeline(
 
 	firstSeed := capturedSeed
 
-	options.DownstreamToUpstream.TransformerFactory =
-		func(seed int64) ([]engine.Transformer, error) {
+	options.DownstreamToUpstream.PipelineStepFactory =
+		func(seed int64) ([]engine.PipelineStep, error) {
 			return nil, nil
 		}
 

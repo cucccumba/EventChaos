@@ -52,9 +52,9 @@ func TestBuildEmptyPipeline(t *testing.T) {
 
 func TestBuildPipelineWithTransformer(t *testing.T) {
 	options := DirectionOptions{
-		TransformerFactory: func(
+		PipelineStepFactory: func(
 			seed int64,
-		) ([]engine.Transformer, error) {
+		) ([]engine.PipelineStep, error) {
 			transformer, err := duplicate.New(
 				1.0,
 				seed,
@@ -63,9 +63,7 @@ func TestBuildPipelineWithTransformer(t *testing.T) {
 				return nil, err
 			}
 
-			return []engine.Transformer{
-				transformer,
-			}, nil
+			return []engine.PipelineStep{{Transformer: transformer}}, nil
 		},
 	}
 
@@ -114,9 +112,9 @@ func TestBuildPipelineFactoryError(t *testing.T) {
 	expectedErr := errors.New("factory failure")
 
 	options := DirectionOptions{
-		TransformerFactory: func(
+		PipelineStepFactory: func(
 			seed int64,
-		) ([]engine.Transformer, error) {
+		) ([]engine.PipelineStep, error) {
 			return nil, expectedErr
 		},
 	}
@@ -139,12 +137,10 @@ func TestBuildPipelineRejectsNilTransformer(
 	t *testing.T,
 ) {
 	options := DirectionOptions{
-		TransformerFactory: func(
+		PipelineStepFactory: func(
 			seed int64,
-		) ([]engine.Transformer, error) {
-			return []engine.Transformer{
-				nil,
-			}, nil
+		) ([]engine.PipelineStep, error) {
+			return []engine.PipelineStep{{Transformer: nil}}, nil
 		},
 	}
 
@@ -166,7 +162,7 @@ func TestProxyBuildsIndependentTransformers(
 
 	factory := func(
 		seed int64,
-	) ([]engine.Transformer, error) {
+	) ([]engine.PipelineStep, error) {
 		transformer, err := duplicate.New(
 			1.0,
 			seed,
@@ -180,9 +176,7 @@ func TestProxyBuildsIndependentTransformers(
 			transformer,
 		)
 
-		return []engine.Transformer{
-			transformer,
-		}, nil
+		return []engine.PipelineStep{{Transformer: transformer}}, nil
 	}
 
 	options := validOptions()
@@ -190,10 +184,10 @@ func TestProxyBuildsIndependentTransformers(
 	options.Downstream.ListenAddress =
 		"127.0.0.1:0"
 
-	options.DownstreamToUpstream.TransformerFactory =
+	options.DownstreamToUpstream.PipelineStepFactory =
 		factory
 
-	options.UpstreamToDownstream.TransformerFactory =
+	options.UpstreamToDownstream.PipelineStepFactory =
 		factory
 
 	proxy, err := New(t.Context(), options)
@@ -226,8 +220,8 @@ func TestProxyRejectsInvalidPipeline(t *testing.T) {
 
 	options := validOptions()
 
-	options.DownstreamToUpstream.TransformerFactory =
-		func(seed int64) ([]engine.Transformer, error) {
+	options.DownstreamToUpstream.PipelineStepFactory =
+		func(seed int64) ([]engine.PipelineStep, error) {
 			return nil, expectedErr
 		}
 

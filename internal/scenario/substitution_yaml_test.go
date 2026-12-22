@@ -68,19 +68,19 @@ sink:
 		t.Fatal("unexpected max event size")
 	}
 
-	duplicate := result.Transforms[0].(DuplicateConfig)
+	duplicate := result.Transforms[0].Transformer.(DuplicateConfig)
 
 	if duplicate.Probability != 0.75 {
 		t.Fatal("unexpected probability")
 	}
 
-	reorder := result.Transforms[1].(ReorderConfig)
+	reorder := result.Transforms[1].Transformer.(ReorderConfig)
 
 	if reorder.Window != 5 {
 		t.Fatal("unexpected window")
 	}
 
-	delay := result.Transforms[2].(SyncDelayConfig)
+	delay := result.Transforms[2].Transformer.(SyncDelayConfig)
 
 	if delay.MinDelay != 100*time.Millisecond {
 		t.Fatal("unexpected minimum delay")

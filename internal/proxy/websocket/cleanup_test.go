@@ -19,14 +19,14 @@ func TestProxyReleasesResourcesBeforeRun(
 
 	factory := func(
 		seed int64,
-	) ([]engine.Transformer, error) {
+	) ([]engine.PipelineStep, error) {
 		return nil, nil
 	}
 
-	options.DownstreamToUpstream.TransformerFactory =
+	options.DownstreamToUpstream.PipelineStepFactory =
 		factory
 
-	options.UpstreamToDownstream.TransformerFactory =
+	options.UpstreamToDownstream.PipelineStepFactory =
 		factory
 
 	proxy, err := New(t.Context(), options)
@@ -40,12 +40,12 @@ func TestProxyReleasesResourcesBeforeRun(
 		t.Fatal("pipelines were not initialized")
 	}
 
-	if proxy.options.DownstreamToUpstream.TransformerFactory != nil ||
-		proxy.options.UpstreamToDownstream.TransformerFactory != nil {
-		t.Fatal("proxy retained transformer factories")
+	if proxy.options.DownstreamToUpstream.PipelineStepFactory != nil ||
+		proxy.options.UpstreamToDownstream.PipelineStepFactory != nil {
+		t.Fatal("proxy retained pipeline step factories")
 	}
 
-	if options.DownstreamToUpstream.TransformerFactory == nil {
+	if options.DownstreamToUpstream.PipelineStepFactory == nil {
 		t.Fatal("original options were modified")
 	}
 

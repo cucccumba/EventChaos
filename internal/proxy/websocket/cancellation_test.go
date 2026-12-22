@@ -242,13 +242,11 @@ func TestProxyTransformerFailureTermination(
 		t,
 		ctx,
 		func(o *Options) {
-			o.UpstreamToDownstream.TransformerFactory =
-				func(seed int64) ([]engine.Transformer, error) {
-					return []engine.Transformer{
-						&failingTransformer{
-							err: expectedErr,
-						},
-					}, nil
+			o.UpstreamToDownstream.PipelineStepFactory =
+				func(seed int64) ([]engine.PipelineStep, error) {
+					return []engine.PipelineStep{{Transformer: &failingTransformer{
+						err: expectedErr,
+					}}}, nil
 				}
 		},
 	)
