@@ -86,7 +86,25 @@ func newLimitedChaosProxy(t *testing.T, ctx context.Context, modify func(*Option
 		_ = peer.CloseNow()
 	})
 
-	return client, peer, done
+	// Accept can complete before the proxy finishes dialing. Closing the
+	// client during that window cancels the dial instead of draining a session.
+	ticker := time.NewTicker(time.Millisecond)
+	defer ticker.Stop()
+	for {
+		proxy.mu.Lock()
+		ready := proxy.session != nil
+		proxy.mu.Unlock()
+		if ready {
+			return client, peer, done
+		}
+		select {
+		case <-ticker.C:
+		case result := <-done:
+			t.Fatalf("proxy stopped before session startup: %+v, err %v", result.stats.Termination, result.err)
+		case <-ctx.Done():
+			t.Fatalf("waiting for proxy session: %v", ctx.Err())
+		}
+	}
 }
 
 func stopChaosProxy(

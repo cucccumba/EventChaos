@@ -59,8 +59,12 @@ func (s *directionSink) Publish(
 		return err
 	}
 
+	// coder/websocket closes the connection when the context is canceled
+	// during a frame write. Detach from session cancellation so shutdown
+	// can attempt a graceful close or force the connection closed.
+	// The independent write timeout still bounds a stalled write.
 	writeCtx, cancel := context.WithTimeout(
-		ctx,
+		context.WithoutCancel(ctx),
 		s.writeTimeout,
 	)
 	defer cancel()

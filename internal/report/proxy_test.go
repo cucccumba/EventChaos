@@ -11,9 +11,13 @@ import (
 
 	"github.com/cucccumba/eventchaos/internal/engine"
 	"github.com/cucccumba/eventchaos/internal/metrics"
-	wsproxy "github.com/cucccumba/eventchaos/internal/proxy/websocket"
+	"github.com/cucccumba/eventchaos/internal/proxy"
 	"github.com/cucccumba/eventchaos/internal/runner"
 )
+
+type testCloseStatus int
+
+func (s testCloseStatus) CloseCode() int { return int(s) }
 
 func TestBuildProxyReport(t *testing.T) {
 	now := time.Now()
@@ -23,13 +27,13 @@ func TestBuildProxyReport(t *testing.T) {
 		ScenarioName: "proxy-test",
 		Seed:         42,
 
-		ProxyStats: &wsproxy.ProxyStats{
+		ProxyStats: &proxy.Stats{
 			Seed:            42,
 			Duration:        5 * time.Second,
 			SessionStarted:  true,
 			SessionDuration: 3 * time.Second,
 
-			DownstreamToUpstream: wsproxy.DirectionStats{
+			DownstreamToUpstream: proxy.DirectionStats{
 				Seed: 123,
 
 				Stats: engine.Stats{
@@ -38,7 +42,7 @@ func TestBuildProxyReport(t *testing.T) {
 				},
 			},
 
-			UpstreamToDownstream: wsproxy.DirectionStats{
+			UpstreamToDownstream: proxy.DirectionStats{
 				Seed: 456,
 
 				Stats: engine.Stats{
@@ -62,13 +66,13 @@ func TestBuildProxyReport(t *testing.T) {
 				DiscardedReadBytes:  128,
 			},
 
-			Termination: wsproxy.SessionTermination{
-				Phase:     wsproxy.PhaseSession,
-				Reason:    wsproxy.TerminationNormalClose,
-				Direction: wsproxy.DownstreamToUpstream,
-				Endpoint:  wsproxy.EndpointDownstream,
-				Operation: wsproxy.OperationRead,
-				CloseCode: 1000,
+			Termination: proxy.Termination{
+				Phase:     proxy.PhaseSession,
+				Reason:    proxy.TerminationNormalClose,
+				Direction: proxy.DownstreamToUpstream,
+				Endpoint:  proxy.EndpointDownstream,
+				Operation: proxy.OperationRead,
+				Transport: testCloseStatus(1000),
 			},
 		},
 	}
@@ -143,15 +147,15 @@ func TestBuildProxyTimeoutReport(t *testing.T) {
 			Mode:         runner.ModeProxy,
 			ScenarioName: "proxy-timeout",
 
-			ProxyStats: &wsproxy.ProxyStats{
+			ProxyStats: &proxy.Stats{
 				SessionStarted: false,
 
-				Termination: wsproxy.SessionTermination{
-					Phase:     wsproxy.PhaseAccept,
-					Reason:    wsproxy.TerminationAcceptTimeout,
-					Endpoint:  wsproxy.EndpointDownstream,
-					Operation: wsproxy.OperationAccept,
-					CloseCode: -1,
+				Termination: proxy.Termination{
+					Phase:     proxy.PhaseAccept,
+					Reason:    proxy.TerminationAcceptTimeout,
+					Endpoint:  proxy.EndpointDownstream,
+					Operation: proxy.OperationAccept,
+					Transport: testCloseStatus(-1),
 					Err:       context.DeadlineExceeded,
 				},
 			},
@@ -226,13 +230,13 @@ func TestProxyReportDoesNotExposeErrorDetails(
 			Mode:         runner.ModeProxy,
 			ScenarioName: "security-test",
 
-			ProxyStats: &wsproxy.ProxyStats{
-				Termination: wsproxy.SessionTermination{
-					Phase: wsproxy.PhaseUpstreamConnect,
+			ProxyStats: &proxy.Stats{
+				Termination: proxy.Termination{
+					Phase: proxy.PhaseUpstreamConnect,
 
-					Reason: wsproxy.TerminationUpstreamConnectFailure,
+					Reason: proxy.TerminationUpstreamConnectFailure,
 
-					CloseCode: -1,
+					Transport: testCloseStatus(-1),
 					Err:       failure,
 				},
 			},
@@ -276,7 +280,7 @@ func TestReportStatisticsByMode(t *testing.T) {
 			name: "proxy",
 			result: runner.Result{
 				Mode:       runner.ModeProxy,
-				ProxyStats: &wsproxy.ProxyStats{},
+				ProxyStats: &proxy.Stats{},
 			},
 			wantProxy: true,
 		},

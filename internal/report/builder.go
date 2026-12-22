@@ -6,7 +6,7 @@ import (
 	"time"
 
 	"github.com/cucccumba/eventchaos/internal/engine"
-	wsproxy "github.com/cucccumba/eventchaos/internal/proxy/websocket"
+	"github.com/cucccumba/eventchaos/internal/proxy"
 	"github.com/cucccumba/eventchaos/internal/runner"
 )
 
@@ -138,11 +138,11 @@ func resolveTerminationReason(
 
 	if result.Mode == runner.ModeProxy && result.ProxyStats != nil {
 		switch result.ProxyStats.Termination.Reason {
-		case wsproxy.TerminationNormalClose:
+		case proxy.TerminationNormalClose:
 			return "peer_closed"
-		case wsproxy.TerminationMaxInputEvents:
+		case proxy.TerminationMaxInputEvents:
 			return string(engine.MaxInputEvents)
-		case wsproxy.TerminationMaxPublishedEvents:
+		case proxy.TerminationMaxPublishedEvents:
 			return string(engine.MaxPublishedEvents)
 		}
 	}

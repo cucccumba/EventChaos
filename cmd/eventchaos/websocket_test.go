@@ -383,9 +383,11 @@ func TestWebSocketReconnectExhausted(t *testing.T) {
 	}))
 	defer server.Close()
 	source, err := sourcews.New(ctx, sourcews.Options{
-		URL: "ws" + strings.TrimPrefix(server.URL, "http"), MaxMessageSize: 1024,
-		Reconnect: sourcews.ReconnectOptions{
-			Enabled: true, InitialDelay: time.Millisecond, MaxDelay: time.Millisecond, MaxAttempts: 2,
+		SourceOptions: transport.SourceOptions{
+			URL: "ws" + strings.TrimPrefix(server.URL, "http"), MaxMessageSize: 1024,
+			Reconnect: transport.ReconnectOptions{
+				Enabled: true, InitialDelay: time.Millisecond, MaxDelay: time.Millisecond, MaxAttempts: 2,
+			},
 		},
 	})
 	if err != nil {
@@ -427,9 +429,11 @@ func TestWebSocketCloseDuringNext(t *testing.T) {
 			}))
 			defer server.Close()
 			source, err := sourcews.New(ctx, sourcews.Options{
-				URL: "ws" + strings.TrimPrefix(server.URL, "http"), MaxMessageSize: 1024,
-				Reconnect: sourcews.ReconnectOptions{
-					Enabled: true, InitialDelay: time.Hour, MaxDelay: time.Hour,
+				SourceOptions: transport.SourceOptions{
+					URL: "ws" + strings.TrimPrefix(server.URL, "http"), MaxMessageSize: 1024,
+					Reconnect: transport.ReconnectOptions{
+						Enabled: true, InitialDelay: time.Hour, MaxDelay: time.Hour,
+					},
 				},
 			})
 			if err != nil {
@@ -485,8 +489,10 @@ func TestWebSocketConnectionTimeout(t *testing.T) {
 	}))
 	defer server.Close()
 	source, err := sourcews.New(ctx, sourcews.Options{
-		URL: "ws" + strings.TrimPrefix(server.URL, "http"), MaxMessageSize: 1024,
-		ConnectTimeout: 100 * time.Millisecond,
+		SourceOptions: transport.SourceOptions{
+			URL: "ws" + strings.TrimPrefix(server.URL, "http"), MaxMessageSize: 1024,
+			ConnectTimeout: 100 * time.Millisecond,
+		},
 	})
 	if source != nil {
 		defer source.Close()

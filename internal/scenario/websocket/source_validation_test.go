@@ -20,15 +20,17 @@ func TestValidateWebSocketSourceDefaults(t *testing.T) {
 	}
 
 	expected := SourceConfig{
-		URL: "ws://localhost:8080/events",
+		SourceOptions: transport.SourceOptions{
+			URL: "ws://localhost:8080/events",
 
-		MaxMessageSize: DefaultWebSocketMaxMessageSize,
-		ReadBuffer:     transport.ReadBufferLimits{MaxEvents: 16, MaxBytes: 16 << 20},
+			MaxMessageSize: 16 << 20,
+			ReadBuffer:     transport.ReadBufferLimits{MaxEvents: 16, MaxBytes: 16 << 20},
 
-		ConnectTimeout: DefaultWebSocketConnectTimeout,
+			ConnectTimeout: 10 * time.Second,
 
-		InitializationTimeout: DefaultWebSocketInitializationTimeout,
-		Reconnect:             ReconnectConfig{InitialDelay: DefaultReconnectInitialDelay, MaxDelay: DefaultReconnectMaxDelay},
+			InitializationTimeout: 30 * time.Second,
+			Reconnect:             transport.ReconnectOptions{InitialDelay: time.Second, MaxDelay: 30 * time.Second},
+		},
 	}
 
 	if !reflect.DeepEqual(cfg, expected) {
@@ -61,18 +63,19 @@ func TestValidateWebSocketSourceCustom(t *testing.T) {
 	}
 
 	expected := SourceConfig{
-		URL:            "wss://localhost/events",
-		MaxMessageSize: 1024,
-		ReadBuffer:     transport.ReadBufferLimits{MaxEvents: 256, MaxBytes: 4096},
+		SourceOptions: transport.SourceOptions{
+			URL:            "wss://localhost/events",
+			MaxMessageSize: 1024,
+			ReadBuffer:     transport.ReadBufferLimits{MaxEvents: 256, MaxBytes: 4096},
 
+			ConnectTimeout:        5 * time.Second,
+			InitializationTimeout: 15 * time.Second,
+			Reconnect:             transport.ReconnectOptions{Enabled: true, InitialDelay: 100 * time.Millisecond, MaxDelay: 2 * time.Second, MaxAttempts: 3, Jitter: 0.25},
+		},
 		Headers: map[string]string{
 			"Authorization": "Bearer test-token",
 			"X-Client":      "EventChaos",
 		},
-
-		ConnectTimeout:        5 * time.Second,
-		InitializationTimeout: 15 * time.Second,
-		Reconnect:             ReconnectConfig{Enabled: true, InitialDelay: 100 * time.Millisecond, MaxDelay: 2 * time.Second, MaxAttempts: 3, Jitter: 0.25},
 	}
 
 	if !reflect.DeepEqual(cfg, expected) {

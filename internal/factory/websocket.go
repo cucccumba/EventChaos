@@ -2,7 +2,7 @@ package factory
 
 import (
 	"context"
-	"crypto/tls"
+
 	"fmt"
 	"net/http"
 
@@ -20,8 +20,6 @@ func buildWebSocketSource(
 	for key, value := range cfg.Headers {
 		headers.Set(key, value)
 	}
-
-	var tlsConfig *tls.Config
 
 	tlsConfig, err := buildClientTLS(cfg.TLS)
 	if err != nil {
@@ -42,23 +40,9 @@ func buildWebSocketSource(
 	}
 
 	options := websocket.Options{
-		URL:            cfg.URL,
-		MaxMessageSize: cfg.MaxMessageSize,
-		ReadBuffer:     cfg.ReadBuffer,
+		SourceOptions:  cfg.SourceOptions,
 		Headers:        headers,
-
-		ConnectTimeout:        cfg.ConnectTimeout,
-		InitializationTimeout: cfg.InitializationTimeout,
-		TLSConfig:             tlsConfig,
-
-		Reconnect: websocket.ReconnectOptions{
-			Enabled:      cfg.Reconnect.Enabled,
-			InitialDelay: cfg.Reconnect.InitialDelay,
-			MaxDelay:     cfg.Reconnect.MaxDelay,
-			MaxAttempts:  cfg.Reconnect.MaxAttempts,
-			Jitter:       cfg.Reconnect.Jitter,
-		},
-
+		TLSConfig:      tlsConfig,
 		Initialization: initialization,
 	}
 

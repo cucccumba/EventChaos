@@ -3,7 +3,6 @@ package websocket
 import (
 	"errors"
 	"fmt"
-	"net/url"
 	"regexp"
 	"strings"
 
@@ -34,101 +33,53 @@ func ValidateSource(
 		return SourceConfig{}, err
 	}
 
-	rawURL, err := params.StringParam(parameters, "url", "")
+	cfg := SourceConfig{SourceOptions: transport.DefaultSourceOptions()}
+	var err error
+	cfg.URL, err = params.StringParam(parameters, "url", "")
 	if err != nil {
 		return SourceConfig{}, err
 	}
-
-	if err := validateWebSocketURL(rawURL); err != nil {
-		return SourceConfig{}, err
-	}
-
-	maxMessageSize, err := params.Int64Param(
-		parameters,
-		"max_message_size",
-		DefaultWebSocketMaxMessageSize,
-	)
+	cfg.MaxMessageSize, err = params.Int64Param(parameters, "max_message_size", cfg.MaxMessageSize)
 	if err != nil {
 		return SourceConfig{}, err
 	}
-
-	if maxMessageSize <= 0 {
-		return SourceConfig{}, errors.New(
-			"max_message_size must be positive",
-		)
-	}
-
-	headers, err := params.StringMapParam(
-		parameters,
-		"headers",
-	)
+	cfg.Headers, err = params.StringMapParam(parameters, "headers")
 	if err != nil {
 		return SourceConfig{}, err
 	}
-
-	bufferParams, err := params.MapParam(parameters, "read_buffer")
+	if err := validateWebSocketHeaders(cfg.Headers); err != nil {
+		return SourceConfig{}, err
+	}
+	buffer, err := params.MapParam(parameters, "read_buffer")
 	if err != nil {
 		return SourceConfig{}, err
 	}
-	buffer, err := validateReadBuffer(bufferParams)
+	cfg.ReadBuffer, err = parseReadBuffer(buffer, cfg.ReadBuffer)
 	if err != nil {
 		return SourceConfig{}, fmt.Errorf("read_buffer: %w", err)
 	}
-
-	if err := validateWebSocketHeaders(headers); err != nil {
-		return SourceConfig{}, err
-	}
-
-	connectTimeout, err := params.DurationParam(
-		parameters,
-		"connect_timeout",
-		DefaultWebSocketConnectTimeout,
-	)
+	cfg.ConnectTimeout, err = params.DurationParam(parameters, "connect_timeout", cfg.ConnectTimeout)
 	if err != nil {
 		return SourceConfig{}, err
 	}
-
-	if connectTimeout < 0 {
-		return SourceConfig{}, errors.New(
-			"connect_timeout must not be negative",
-		)
-	}
-
-	initializationTimeout, err := params.DurationParam(
-		parameters,
-		"initialization_timeout",
-		DefaultWebSocketInitializationTimeout,
-	)
+	cfg.InitializationTimeout, err = params.DurationParam(parameters, "initialization_timeout", cfg.InitializationTimeout)
 	if err != nil {
 		return SourceConfig{}, err
 	}
-
-	if initializationTimeout < 0 {
-		return SourceConfig{}, errors.New(
-			"initialization_timeout must not be negative",
-		)
-	}
-
-	reconnectParams, err := params.MapParam(
-		parameters,
-		"reconnect",
-	)
+	reconnect, err := params.MapParam(parameters, "reconnect")
 	if err != nil {
 		return SourceConfig{}, err
 	}
-
-	reconnect, err := validateWebSocketReconnect(
-		reconnectParams,
-	)
+	cfg.Reconnect, err = parseReconnect(reconnect, cfg.Reconnect)
 	if err != nil {
-		return SourceConfig{}, fmt.Errorf(
-			"reconnect: %w", err,
-		)
+		return SourceConfig{}, fmt.Errorf("reconnect: %w", err)
+	}
+	_, hasTLS := parameters["tls"]
+	if err := cfg.SourceOptions.Validate(hasTLS); err != nil {
+		return SourceConfig{}, err
 	}
 
-	var tlsConfig *tlsconfig.Config
-
-	if _, exists := parameters["tls"]; exists {
+	if hasTLS {
 		tlsParams, err := params.MapParam(
 			parameters,
 			"tls",
@@ -137,30 +88,15 @@ func ValidateSource(
 			return SourceConfig{}, err
 		}
 
-		parsedURL, err := url.Parse(rawURL)
-		if err != nil {
-			return SourceConfig{}, errors.New(
-				"invalid websocket URL",
-			)
-		}
-
-		if parsedURL.Scheme != "wss" {
-			return SourceConfig{}, errors.New(
-				"TLS configuration requires wss scheme",
-			)
-		}
-
-		cfg, err := tlsconfig.Validate(tlsParams)
+		tls, err := tlsconfig.Validate(tlsParams)
 		if err != nil {
 			return SourceConfig{}, fmt.Errorf(
 				"tls: %w", err,
 			)
 		}
 
-		tlsConfig = &cfg
+		cfg.TLS = &tls
 	}
-
-	var initialization InitializationConfig
 
 	if _, exists := parameters["initialization"]; exists {
 		initParams, err := params.MapParam(
@@ -171,7 +107,7 @@ func ValidateSource(
 			return SourceConfig{}, err
 		}
 
-		initialization, err = validateInitialization(
+		cfg.Initialization, err = validateInitialization(
 			initParams,
 		)
 		if err != nil {
@@ -182,60 +118,23 @@ func ValidateSource(
 		}
 	}
 
-	return SourceConfig{
-		URL:                   rawURL,
-		MaxMessageSize:        maxMessageSize,
-		ReadBuffer:            buffer,
-		Headers:               headers,
-		ConnectTimeout:        connectTimeout,
-		InitializationTimeout: initializationTimeout,
-		Reconnect:             reconnect,
-		TLS:                   tlsConfig,
-		Initialization:        initialization,
-	}, nil
+	return cfg, nil
 }
 
-func validateReadBuffer(parameters map[string]any) (transport.ReadBufferLimits, error) {
-	var limits transport.ReadBufferLimits
+func parseReadBuffer(parameters map[string]any, limits transport.ReadBufferLimits) (transport.ReadBufferLimits, error) {
 	if err := params.ValidateParams(parameters, "max_events", "max_bytes"); err != nil {
 		return limits, err
 	}
 	var err error
-	limits.MaxEvents, err = params.IntParam(parameters, "max_events", transport.DefaultReadBufferEvents)
+	limits.MaxEvents, err = params.IntParam(parameters, "max_events", limits.MaxEvents)
 	if err != nil {
 		return limits, err
 	}
-	limits.MaxBytes, err = params.Int64Param(parameters, "max_bytes", transport.DefaultReadBufferBytes)
+	limits.MaxBytes, err = params.Int64Param(parameters, "max_bytes", limits.MaxBytes)
 	if err != nil {
 		return limits, err
 	}
-	return limits, limits.Validate()
-}
-
-func validateWebSocketURL(rawURL string) error {
-	if strings.TrimSpace(rawURL) == "" {
-		return errors.New("websocket URL is required")
-	}
-
-	parsed, err := url.Parse(rawURL)
-	if err != nil {
-		return errors.New("invalid websocket URL")
-	}
-
-	if parsed.Scheme != "ws" &&
-		parsed.Scheme != "wss" {
-		return errors.New(
-			"websocket URL must use ws or wss scheme",
-		)
-	}
-
-	if parsed.Hostname() == "" {
-		return errors.New(
-			"websocket URL must contain a host",
-		)
-	}
-
-	return nil
+	return limits, nil
 }
 
 func validateWebSocketHeaders(
@@ -274,11 +173,7 @@ func validateWebSocketHeaders(
 	return nil
 }
 
-func validateWebSocketReconnect(
-	parameters map[string]any,
-) (ReconnectConfig, error) {
-	var cfg ReconnectConfig
-
+func parseReconnect(parameters map[string]any, cfg transport.ReconnectOptions) (transport.ReconnectOptions, error) {
 	if err := params.ValidateParams(
 		parameters,
 		"enabled",
@@ -293,7 +188,7 @@ func validateWebSocketReconnect(
 	var err error
 
 	cfg.Enabled, err = params.BoolParam(
-		parameters, "enabled", false,
+		parameters, "enabled", cfg.Enabled,
 	)
 	if err != nil {
 		return cfg, err
@@ -302,7 +197,7 @@ func validateWebSocketReconnect(
 	cfg.InitialDelay, err = params.DurationParam(
 		parameters,
 		"initial_delay",
-		DefaultReconnectInitialDelay,
+		cfg.InitialDelay,
 	)
 	if err != nil {
 		return cfg, err
@@ -311,7 +206,7 @@ func validateWebSocketReconnect(
 	cfg.MaxDelay, err = params.DurationParam(
 		parameters,
 		"max_delay",
-		DefaultReconnectMaxDelay,
+		cfg.MaxDelay,
 	)
 	if err != nil {
 		return cfg, err
@@ -320,7 +215,7 @@ func validateWebSocketReconnect(
 	cfg.MaxAttempts, err = params.IntParam(
 		parameters,
 		"max_attempts",
-		DefaultReconnectMaxAttempts,
+		cfg.MaxAttempts,
 	)
 	if err != nil {
 		return cfg, err
@@ -329,35 +224,19 @@ func validateWebSocketReconnect(
 	cfg.Jitter, err = params.FloatParam(
 		parameters,
 		"jitter",
-		DefaultReconnectJitter,
+		cfg.Jitter,
 	)
 	if err != nil {
 		return cfg, err
 	}
 
-	if cfg.InitialDelay <= 0 {
-		return cfg, errors.New(
-			"initial_delay must be positive",
-		)
-	}
-
-	if cfg.MaxDelay < cfg.InitialDelay {
-		return cfg, errors.New(
-			"max_delay must be >= initial_delay",
-		)
-	}
-
-	if cfg.MaxAttempts < 0 {
-		return cfg, errors.New(
-			"max_attempts must not be negative",
-		)
-	}
-
-	if !(cfg.Jitter >= 0 && cfg.Jitter <= 1) {
-		return cfg, errors.New(
-			"jitter must be between 0 and 1",
-		)
-	}
-
 	return cfg, nil
+}
+
+func validateReadBuffer(parameters map[string]any) (transport.ReadBufferLimits, error) {
+	limits, err := parseReadBuffer(parameters, transport.ReadBufferLimits{MaxEvents: transport.DefaultReadBufferEvents, MaxBytes: transport.DefaultReadBufferBytes})
+	if err != nil {
+		return limits, err
+	}
+	return limits, limits.Validate()
 }

@@ -63,6 +63,18 @@ func TestOptionsValidate(t *testing.T) {
 			},
 		},
 		{
+			name:   "zero downstream accept timeout",
+			modify: func(o *Options) { o.Downstream.AcceptTimeout = 0 },
+		},
+		{
+			name:   "zero downstream write timeout",
+			modify: func(o *Options) { o.Downstream.WriteTimeout = 0 },
+		},
+		{
+			name:   "invalid downstream origin",
+			modify: func(o *Options) { o.Downstream.OriginPatterns = []string{"["} },
+		},
+		{
 			name: "invalid message size",
 			modify: func(o *Options) {
 				o.Downstream.MaxMessageSize = 0

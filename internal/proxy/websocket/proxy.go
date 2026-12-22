@@ -74,12 +74,12 @@ func New(
 
 	if options.Downstream.MaxHeaderBytes == 0 {
 		options.Downstream.MaxHeaderBytes =
-			defaultMaxHeaderBytes
+			transport.DefaultProxyMaxHeaderBytes
 	}
 
 	if options.Downstream.HandshakeWriteTimeout == 0 {
 		options.Downstream.HandshakeWriteTimeout =
-			defaultHandshakeWriteTimeout
+			transport.DefaultProxyHandshakeWriteTimeout
 	}
 
 	options.Upstream.Headers = cloneHeaders(

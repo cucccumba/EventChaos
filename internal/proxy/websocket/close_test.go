@@ -126,7 +126,7 @@ func TestProxyNormalClosePropagation(
 					t.Fatal("unexpected endpoint")
 				}
 
-				if termination.CloseCode != tt.code {
+				if termination.Transport != CloseStatus(tt.code) {
 					t.Fatal("unexpected close code")
 				}
 
@@ -203,7 +203,7 @@ func TestProxyApplicationClosePropagation(
 			t.Fatal("unexpected endpoint")
 		}
 
-		if termination.CloseCode != code {
+		if termination.Transport != CloseStatus(code) {
 			t.Fatal("unexpected close code")
 		}
 

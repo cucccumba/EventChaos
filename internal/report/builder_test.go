@@ -9,7 +9,7 @@ import (
 
 	"github.com/cucccumba/eventchaos/internal/engine"
 	"github.com/cucccumba/eventchaos/internal/metrics"
-	wsproxy "github.com/cucccumba/eventchaos/internal/proxy/websocket"
+	"github.com/cucccumba/eventchaos/internal/proxy"
 	"github.com/cucccumba/eventchaos/internal/runner"
 )
 
@@ -244,20 +244,20 @@ func TestBuildStreamingTerminationReason(t *testing.T) {
 
 func TestBuildProxyTerminationReason(t *testing.T) {
 	tests := []struct {
-		reason wsproxy.TerminationReason
+		reason proxy.TerminationReason
 		want   string
 	}{
-		{wsproxy.TerminationNormalClose, "peer_closed"},
-		{wsproxy.TerminationMaxInputEvents, "max_input_events"},
-		{wsproxy.TerminationMaxPublishedEvents, "max_published_events"},
+		{proxy.TerminationNormalClose, "peer_closed"},
+		{proxy.TerminationMaxInputEvents, "max_input_events"},
+		{proxy.TerminationMaxPublishedEvents, "max_published_events"},
 	}
 
 	for _, tt := range tests {
 		t.Run(string(tt.reason), func(t *testing.T) {
 			result := runner.Result{
 				Mode: runner.ModeProxy,
-				ProxyStats: &wsproxy.ProxyStats{
-					Termination: wsproxy.SessionTermination{
+				ProxyStats: &proxy.Stats{
+					Termination: proxy.Termination{
 						Reason: tt.reason,
 					},
 				},
@@ -289,13 +289,13 @@ func TestBuildProxyTerminationReason(t *testing.T) {
 func TestBuildProxyDurationLimit(t *testing.T) {
 	tests := []struct {
 		name       string
-		proxyStats *wsproxy.ProxyStats
+		proxyStats *proxy.Stats
 	}{
 		{name: "before proxy stats"},
 		{
 			name: "during proxy session",
-			proxyStats: &wsproxy.ProxyStats{
-				Termination: wsproxy.SessionTermination{Reason: wsproxy.TerminationNormalClose},
+			proxyStats: &proxy.Stats{
+				Termination: proxy.Termination{Reason: proxy.TerminationNormalClose},
 			},
 		},
 	}

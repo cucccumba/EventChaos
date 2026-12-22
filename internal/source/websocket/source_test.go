@@ -37,7 +37,7 @@ func testEndpoint(t *testing.T) (context.Context, string, <-chan *ws.Conn) {
 func newTestSource(t *testing.T, limit int64) (context.Context, *Source, *ws.Conn) {
 	t.Helper()
 	ctx, url, accepted := testEndpoint(t)
-	source, err := New(ctx, Options{URL: url, MaxMessageSize: limit})
+	source, err := New(ctx, Options{SourceOptions: transport.SourceOptions{URL: url, MaxMessageSize: limit}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -146,8 +146,10 @@ func TestSourcePongAndOverflowWhileConsumerPaused(t *testing.T) {
 func TestReadBufferPayloadBudget(t *testing.T) {
 	ctx, url, accepted := testEndpoint(t)
 	source, err := New(ctx, Options{
-		URL: url, MaxMessageSize: 1024,
-		ReadBuffer: transport.ReadBufferLimits{MaxEvents: 10, MaxBytes: 4},
+		SourceOptions: transport.SourceOptions{
+			URL: url, MaxMessageSize: 1024,
+			ReadBuffer: transport.ReadBufferLimits{MaxEvents: 10, MaxBytes: 4},
+		},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -282,8 +284,10 @@ func TestSourceAuthentication(t *testing.T) {
 	defer cancel()
 
 	source, err := New(ctx, Options{
-		URL:            "ws" + strings.TrimPrefix(server.URL, "http"),
-		MaxMessageSize: 1024,
+		SourceOptions: transport.SourceOptions{
+			URL:            "ws" + strings.TrimPrefix(server.URL, "http"),
+			MaxMessageSize: 1024,
+		},
 		Headers: http.Header{
 			"Authorization": {"Bearer test-token"},
 			"X-Tenant-ID":   {"tenant-123"},
@@ -322,8 +326,10 @@ func TestSourceAuthenticationFailure(t *testing.T) {
 	defer cancel()
 
 	source, err := New(ctx, Options{
-		URL:            "ws" + strings.TrimPrefix(server.URL, "http"),
-		MaxMessageSize: 1024,
+		SourceOptions: transport.SourceOptions{
+			URL:            "ws" + strings.TrimPrefix(server.URL, "http"),
+			MaxMessageSize: 1024,
+		},
 		Headers: http.Header{
 			"Authorization": {"Bearer invalid-token"},
 		},
@@ -398,9 +404,10 @@ func TestSourceInitializationPreservesPendingEvents(t *testing.T) {
 	defer cancel()
 
 	source, err := New(ctx, Options{
-		URL:            "ws" + strings.TrimPrefix(server.URL, "http"),
-		MaxMessageSize: 1024,
-
+		SourceOptions: transport.SourceOptions{
+			URL:            "ws" + strings.TrimPrefix(server.URL, "http"),
+			MaxMessageSize: 1024,
+		},
 		Initialization: transport.InitializationOptions{
 			MaxPendingEvents: 10,
 			MaxPendingBytes:  1024,
@@ -697,7 +704,8 @@ func TestSourceInitializationFailure(t *testing.T) {
 	defer server.Close()
 	opts := initializationOptions()
 	opts.MaxPendingBytes = 1
-	source, err := New(ctx, Options{URL: "ws" + strings.TrimPrefix(server.URL, "http"), MaxMessageSize: 1024, Initialization: opts})
+	source, err := New(ctx, Options{SourceOptions: transport.SourceOptions{URL: "ws" + strings.TrimPrefix(server.URL, "http"), MaxMessageSize: 1024},
+		Initialization: opts})
 	if source != nil {
 		defer source.conn.CloseNow()
 		t.Fatal("New returned a source after initialization failed")

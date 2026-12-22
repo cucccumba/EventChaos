@@ -13,6 +13,7 @@ import (
 
 	ws "github.com/coder/websocket"
 	"github.com/cucccumba/eventchaos/internal/testutil/tlsutil"
+	transport "github.com/cucccumba/eventchaos/internal/transport/websocket"
 )
 
 func newTLSTestServer(t *testing.T, clientCAs *x509.CertPool) *httptest.Server {
@@ -41,9 +42,11 @@ func dialTestTLS(t *testing.T, server *httptest.Server, config *tls.Config) erro
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
 	source, err := New(ctx, Options{
-		URL:            "wss" + strings.TrimPrefix(server.URL, "https"),
-		MaxMessageSize: 1024,
-		TLSConfig:      config,
+		SourceOptions: transport.SourceOptions{
+			URL:            "wss" + strings.TrimPrefix(server.URL, "https"),
+			MaxMessageSize: 1024,
+		},
+		TLSConfig: config,
 	})
 	if source != nil {
 		defer source.conn.CloseNow()

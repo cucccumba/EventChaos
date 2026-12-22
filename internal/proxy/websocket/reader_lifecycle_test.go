@@ -296,7 +296,7 @@ func TestProxyGoingAwaySkipsDrain(t *testing.T) {
 	select {
 	case result := <-done:
 		term := result.stats.Termination
-		if result.err != nil || !term.IsNormal() || term.CloseCode != ws.StatusGoingAway {
+		if result.err != nil || !term.IsNormal() || term.Transport != CloseStatus(ws.StatusGoingAway) {
 			t.Fatalf("unexpected termination %+v, err %v", term, result.err)
 		}
 		stats := result.stats.UpstreamToDownstream
