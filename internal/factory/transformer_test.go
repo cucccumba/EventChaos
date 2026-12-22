@@ -11,6 +11,7 @@ import (
 	"github.com/cucccumba/eventchaos/internal/engine"
 	"github.com/cucccumba/eventchaos/internal/event"
 	"github.com/cucccumba/eventchaos/internal/scenario"
+	matchconfig "github.com/cucccumba/eventchaos/internal/scenario/matcher"
 )
 
 func TestBuildTransformers(t *testing.T) {
@@ -239,7 +240,11 @@ func runPipeline(
 		t.Fatal(err)
 	}
 
-	pipeline := engine.NewPipeline(transformers...)
+	return collectPipelineIDs(t, engine.NewPipeline(transformers...))
+}
+
+func collectPipelineIDs(t *testing.T, pipeline *engine.Pipeline) []string {
+	t.Helper()
 	ctx := context.Background()
 
 	var result []string
@@ -264,6 +269,125 @@ func runPipeline(
 	}
 
 	return result
+}
+
+func TestBuildPipelineStepsEmpty(t *testing.T) {
+	steps, err := BuildPipelineSteps(nil, 42)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(steps) != 0 {
+		t.Fatalf("expected no steps, got %d", len(steps))
+	}
+	pipeline, err := engine.NewPipelineWithSteps(steps...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := collectPipelineIDs(t, pipeline)
+	if len(got) != 128 {
+		t.Fatalf("expected 128 events, got %d", len(got))
+	}
+	for i, id := range got {
+		if id != strconv.Itoa(i) {
+			t.Fatalf("event %d: got ID %q", i, id)
+		}
+	}
+}
+
+func TestBuildPipelineStepsUnconditional(t *testing.T) {
+	configs := []scenario.TransformerConfig{
+		scenario.DuplicateConfig{Probability: 0.4},
+		scenario.DropConfig{Probability: 0.2},
+		scenario.ReorderConfig{Window: 5},
+	}
+	stepConfigs := make([]scenario.TransformerStepConfig, len(configs))
+	for i, cfg := range configs {
+		stepConfigs[i].Transformer = cfg
+	}
+	const seed = 71
+	steps, err := BuildPipelineSteps(stepConfigs, seed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(steps) != len(configs) {
+		t.Fatalf("got %d steps, want %d", len(steps), len(configs))
+	}
+	for i, step := range steps {
+		if step.Matcher != nil {
+			t.Fatalf("step %d: unexpected matcher %T", i, step.Matcher)
+		}
+	}
+	pipeline, err := engine.NewPipelineWithSteps(steps...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := collectPipelineIDs(t, pipeline)
+	want := runPipeline(t, configs, seed)
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("different output for seed %d: got %v, want %v", seed, got, want)
+	}
+}
+
+func TestBuildPipelineStepsConditional(t *testing.T) {
+	steps, err := BuildPipelineSteps([]scenario.TransformerStepConfig{
+		{
+			Transformer: scenario.DuplicateConfig{Probability: 1},
+			Matcher: matchconfig.KeyMatcherConfig{
+				Matcher: matchconfig.ExactMatcherConfig{Expected: []byte("orders")},
+			},
+		},
+		{
+			Transformer: scenario.DropConfig{Probability: 1},
+			Matcher: matchconfig.IDMatcherConfig{
+				Matcher: matchconfig.RegexMatcherConfig{Pattern: "^test-"},
+			},
+		},
+	}, 42)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pipeline, err := engine.NewPipelineWithSteps(steps...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	emit := func(ev event.Event) error {
+		got = append(got, ev.ID)
+		return nil
+	}
+	ctx := context.Background()
+	for _, ev := range []event.Event{
+		{ID: "one", Key: []byte("orders")},
+		{ID: "test-two"},
+		{ID: "test-three", Key: []byte("orders")},
+		{ID: "four"},
+	} {
+		if err := pipeline.Process(ctx, ev, emit); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := pipeline.Flush(ctx, emit); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"one", "one", "four"}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("got %v, want %v", got, want)
+	}
+}
+
+func TestBuildPipelineStepsInvalidMatcher(t *testing.T) {
+	steps, err := BuildPipelineSteps([]scenario.TransformerStepConfig{
+		{Transformer: scenario.DuplicateConfig{Probability: 1}},
+		{
+			Transformer: scenario.DropConfig{Probability: 1},
+			Matcher: matchconfig.IDMatcherConfig{
+				Matcher: matchconfig.RegexMatcherConfig{Pattern: "["},
+			},
+		},
+	}, 42)
+	if steps != nil || err == nil || !strings.Contains(err.Error(), "build transformer 1 matcher") {
+		t.Fatalf("got (%v, %v), want nil and matcher error for step 1", steps, err)
+	}
 }
 
 func TestBuildTransformersDeterministic(t *testing.T) {

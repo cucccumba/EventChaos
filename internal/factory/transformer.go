@@ -83,3 +83,51 @@ func buildTransformer(
 		)
 	}
 }
+
+func BuildPipelineSteps(
+	configs []scenario.TransformerStepConfig,
+	seed int64,
+) ([]engine.PipelineStep, error) {
+	rng := rand.New(rand.NewSource(seed))
+
+	steps := make(
+		[]engine.PipelineStep,
+		0,
+		len(configs),
+	)
+
+	for i, cfg := range configs {
+		transformer, err := buildTransformer(
+			cfg.Transformer,
+			rng.Int63(),
+		)
+		if err != nil {
+			return nil, fmt.Errorf(
+				"build transformer %d (%T): %w",
+				i,
+				cfg.Transformer,
+				err,
+			)
+		}
+
+		step := engine.PipelineStep{
+			Transformer: transformer,
+		}
+
+		if cfg.Matcher != nil {
+			step.Matcher, err = BuildEventMatcher(
+				cfg.Matcher,
+			)
+			if err != nil {
+				return nil, fmt.Errorf(
+					"build transformer %d matcher: %w",
+					i, err,
+				)
+			}
+		}
+
+		steps = append(steps, step)
+	}
+
+	return steps, nil
+}

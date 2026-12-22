@@ -59,13 +59,14 @@ func ValidateEventMatcher(
 	return validateEventMatcher(parameters, 1)
 }
 
-const maxMatcherDepth = 32
+// MaxMatcherDepth counts the root matcher as level one.
+const MaxMatcherDepth = 32
 
 func validateEventMatcher(
 	parameters map[string]any,
 	depth int,
 ) (EventMatcherConfig, error) {
-	if depth > maxMatcherDepth {
+	if depth > MaxMatcherDepth {
 		return nil, fmt.Errorf(
 			"maximum matcher depth exceeded",
 		)

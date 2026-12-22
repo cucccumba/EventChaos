@@ -4,6 +4,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/cucccumba/eventchaos/internal/event"
 	config "github.com/cucccumba/eventchaos/internal/scenario/matcher"
 )
 
@@ -39,6 +40,90 @@ func TestBuildPayloadMatcher(t *testing.T) {
 				t.Errorf("unexpected match for %q", tc.miss)
 			}
 		})
+	}
+}
+
+func TestBuildEventMatcher(t *testing.T) {
+	id := config.IDMatcherConfig{Matcher: config.RegexMatcherConfig{Pattern: "^id-[0-9]+$"}}
+	key := config.KeyMatcherConfig{Matcher: config.ExactMatcherConfig{Expected: []byte("orders")}}
+	payload := config.EventPayloadMatcherConfig{Matcher: config.ContainsMatcherConfig{Expected: []byte("ready")}}
+	header := config.HeaderMatcherConfig{Name: "region", Matcher: config.ExactMatcherConfig{Expected: []byte("eu")}}
+	either := config.OrMatcherConfig{Matchers: []config.EventMatcherConfig{id, key}}
+	notHeader := config.NotMatcherConfig{Matcher: header}
+	nested := config.AndMatcherConfig{Matchers: []config.EventMatcherConfig{either, notHeader}}
+
+	events := []event.Event{
+		{ID: "id-1", Payload: []byte("ready now")},
+		{Key: []byte("orders"), Headers: map[string][]byte{"other": []byte("eu")}},
+		{ID: "id-2", Key: []byte("orders"), Headers: map[string][]byte{"region": []byte("eu")}},
+		{ID: "other", Key: []byte("other"), Payload: []byte("pending")},
+	}
+	for _, tt := range []struct {
+		name string
+		cfg  config.EventMatcherConfig
+		want [4]bool
+	}{
+		{"id", id, [4]bool{true, false, true, false}},
+		{"key", key, [4]bool{false, true, true, false}},
+		{"payload", payload, [4]bool{true, false, false, false}},
+		{"header", header, [4]bool{false, false, true, false}},
+		{"and", config.AndMatcherConfig{Matchers: []config.EventMatcherConfig{id, key}}, [4]bool{false, false, true, false}},
+		{"or", either, [4]bool{true, true, true, false}},
+		{"not", notHeader, [4]bool{true, true, false, true}},
+		{"nested", nested, [4]bool{true, true, false, false}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			m, err := BuildEventMatcher(tt.cfg)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for i, ev := range events {
+				if got := m.Match(ev); got != tt.want[i] {
+					t.Errorf("Match(%+v) = %t, want %t", ev, got, tt.want[i])
+				}
+			}
+		})
+	}
+}
+
+func TestBuildEventMatcherInvalid(t *testing.T) {
+	valid := config.KeyMatcherConfig{Matcher: config.ExactMatcherConfig{Expected: []byte("orders")}}
+	invalid := config.IDMatcherConfig{Matcher: config.RegexMatcherConfig{Pattern: "["}}
+	for _, tt := range []struct {
+		name string
+		cfg  config.EventMatcherConfig
+		want string
+	}{
+		{"nil", nil, "no matcher config"},
+		{"empty and", config.AndMatcherConfig{}, "No matchers"},
+		{"empty or", config.OrMatcherConfig{}, "No matchers"},
+		{"and child", config.AndMatcherConfig{Matchers: []config.EventMatcherConfig{valid, nil}}, "matchers[1]: no matcher config"},
+		{"or child", config.OrMatcherConfig{Matchers: []config.EventMatcherConfig{invalid}}, "matchers[0]: matcher: invalid regex"},
+		{"not child", config.NotMatcherConfig{}, "matcher: no matcher config"},
+		{"missing payload matcher", config.EventPayloadMatcherConfig{}, "matcher: unsupported payload matcher"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			m, err := BuildEventMatcher(tt.cfg)
+			if m != nil || err == nil || !strings.Contains(err.Error(), tt.want) {
+				t.Fatalf("got (%v, %v), want nil and error containing %q", m, err, tt.want)
+			}
+		})
+	}
+}
+
+func TestBuildEventMatcherDepth(t *testing.T) {
+	var cfg config.EventMatcherConfig = config.IDMatcherConfig{
+		Matcher: config.ExactMatcherConfig{Expected: []byte("id")},
+	}
+	for depth := 1; depth < 32; depth++ {
+		cfg = config.NotMatcherConfig{Matcher: cfg}
+	}
+	if _, err := BuildEventMatcher(cfg); err != nil {
+		t.Fatalf("depth 32: %v", err)
+	}
+	tooDeep := config.OrMatcherConfig{Matchers: []config.EventMatcherConfig{cfg}}
+	if m, err := BuildEventMatcher(tooDeep); m != nil || err == nil || !strings.Contains(err.Error(), "depth") {
+		t.Fatalf("depth 33: got (%T, %v), want nil and depth error", m, err)
 	}
 }
 
