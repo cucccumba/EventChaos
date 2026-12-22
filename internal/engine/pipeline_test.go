@@ -4,10 +4,12 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/cucccumba/eventchaos/internal/event"
+	"github.com/cucccumba/eventchaos/internal/matcher"
 	"github.com/cucccumba/eventchaos/internal/metrics"
 	"github.com/cucccumba/eventchaos/internal/transform/drop"
 	"github.com/cucccumba/eventchaos/internal/transform/duplicate"
@@ -43,7 +45,16 @@ func (s pipelineTestStage) Flush(context.Context) ([]event.Event, error) {
 }
 
 func TestEmptyPipeline(t *testing.T) {
-	p := NewPipeline()
+	p, err := NewPipelineWithSteps()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Run("transformers", func(t *testing.T) { checkEmptyPipeline(t, NewPipeline()) })
+	t.Run("steps", func(t *testing.T) { checkEmptyPipeline(t, p) })
+}
+
+func checkEmptyPipeline(t *testing.T, p *Pipeline) {
+	t.Helper()
 	input := event.Event{ID: "input", Payload: []byte("data")}
 	calls := 0
 	emit := func(got event.Event) error {
@@ -61,6 +72,146 @@ func TestEmptyPipeline(t *testing.T) {
 	}
 	if calls != 1 || len(p.Stats()) != 0 {
 		t.Fatalf("got %d emissions and stats %+v", calls, p.Stats())
+	}
+}
+
+func TestNewPipelineWithStepsValidation(t *testing.T) {
+	stage := pipelineTestStage{name: "valid"}
+	for _, tc := range []struct {
+		name string
+		step PipelineStep
+		want string
+	}{
+		{"nil transformer", PipelineStep{}, "transformer must not be nil"},
+		{"invalid matcher", PipelineStep{Transformer: stage, Matcher: matcher.KeyMatcher{}}, "payload matcher must not be nil"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p, err := NewPipelineWithSteps(PipelineStep{Transformer: stage}, tc.step)
+			if p != nil || err == nil || !strings.Contains(err.Error(), "step 1: "+tc.want) {
+				t.Fatalf("got pipeline %v, error %v, want step 1 error containing %q", p, err, tc.want)
+			}
+		})
+	}
+}
+
+func TestPipelineCopiesSteps(t *testing.T) {
+	steps := []PipelineStep{{Transformer: pipelineTestStage{
+		name: "original",
+		apply: func(e event.Event) ([]event.Event, error) {
+			e.ID = "processed"
+			return []event.Event{e}, nil
+		},
+	}}}
+	p, err := NewPipelineWithSteps(steps...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	steps[0] = PipelineStep{Transformer: pipelineTestStage{
+		name: "replacement",
+		apply: func(event.Event) ([]event.Event, error) {
+			return nil, errors.New("replacement ran")
+		},
+	}}
+	var got string
+	if err := p.Process(t.Context(), event.Event{}, func(e event.Event) error {
+		got = e.ID
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if got != "processed" {
+		t.Errorf("emitted ID %q, want processed", got)
+	}
+}
+
+func TestPipelineSkippedStepPropagatesEmitError(t *testing.T) {
+	p, err := NewPipelineWithSteps(PipelineStep{
+		Transformer: pipelineTestStage{name: "skipped", apply: func(event.Event) ([]event.Event, error) {
+			t.Fatal("Apply called for a non-matching event")
+			return nil, nil
+		}},
+		Matcher: matcher.KeyMatcher{Matcher: matcher.ExactMatcher{Expected: []byte("other")}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	input := event.Event{ID: "original", Key: []byte("key"), Payload: []byte("data")}
+	failure := errors.New("emit failed")
+	err = p.Process(t.Context(), input, func(e event.Event) error {
+		if !e.Equal(input) {
+			t.Errorf("emitted %+v, want %+v", e, input)
+		}
+		return failure
+	})
+	if !errors.Is(err, failure) {
+		t.Errorf("Process returned %v, want %v", err, failure)
+	}
+	if got := p.Stats()[0]; got != (TransformerStats{Name: "skipped"}) {
+		t.Errorf("unexpected counters for skipped step: %+v", got)
+	}
+}
+
+func TestPipelineConditionalSteps(t *testing.T) {
+	now := time.Unix(100, 0)
+	for _, operation := range []string{"process", "flush", "flushDue"} {
+		t.Run(operation, func(t *testing.T) {
+			expand := func() ([]event.Event, error) {
+				return []event.Event{{ID: "a"}, {ID: "b"}}, nil
+			}
+			source := &pipelineTestTimedStage{
+				pipelineTestStage: pipelineTestStage{
+					name:  "expand",
+					apply: func(event.Event) ([]event.Event, error) { return expand() },
+					flush: expand,
+				},
+				active: true, deadline: now,
+				flushDue: func(time.Time) ([]event.Event, error) { return expand() },
+			}
+			suffix := func(name string) pipelineTestStage {
+				return pipelineTestStage{name: name, apply: func(e event.Event) ([]event.Event, error) {
+					e.ID += "-" + name
+					return []event.Event{e}, nil
+				}}
+			}
+			p, err := NewPipelineWithSteps(
+				PipelineStep{Transformer: source, Matcher: matcher.IDMatcher{Matcher: matcher.ExactMatcher{Expected: []byte("input")}}},
+				PipelineStep{Transformer: suffix("matched"), Matcher: matcher.IDMatcher{Matcher: matcher.ExactMatcher{Expected: []byte("b")}}},
+				PipelineStep{Transformer: suffix("all")},
+			)
+			if err != nil {
+				t.Fatal(err)
+			}
+			checkNextFlushAt(t, p, now, true)
+			var ids []string
+			emit := func(e event.Event) error {
+				ids = append(ids, e.ID)
+				return nil
+			}
+			var inputs uint64
+			switch operation {
+			case "process":
+				inputs = 1
+				err = p.Process(t.Context(), event.Event{ID: "input"}, emit)
+			case "flush":
+				err = p.Flush(t.Context(), emit)
+			case "flushDue":
+				err = p.FlushDue(t.Context(), now, emit)
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if want := []string{"a-all", "b-matched-all"}; !slices.Equal(ids, want) {
+				t.Errorf("emitted %v, want %v", ids, want)
+			}
+			want := []TransformerStats{
+				{Name: "expand", InputEvents: inputs, OutputEvents: 2},
+				{Name: "matched", InputEvents: 1, OutputEvents: 1},
+				{Name: "all", InputEvents: 2, OutputEvents: 2},
+			}
+			if got := p.Stats(); !slices.Equal(got, want) {
+				t.Errorf("stats %+v, want %+v", got, want)
+			}
+		})
 	}
 }
 
