@@ -2,51 +2,40 @@ package factory
 
 import (
 	"reflect"
-	"regexp"
 	"strings"
 	"testing"
 	"time"
 
 	ws "github.com/coder/websocket"
-	"github.com/cucccumba/eventchaos/internal/matcher"
+	matchconfig "github.com/cucccumba/eventchaos/internal/scenario/matcher"
 	config "github.com/cucccumba/eventchaos/internal/scenario/websocket"
 	transport "github.com/cucccumba/eventchaos/internal/transport/websocket"
 )
 
 func TestBuildWebSocketInitialization(t *testing.T) {
-	exact, contains := []byte("ready"), []byte("ack")
-	jsonMatcher := func(expected string) transport.ResponseMatcher {
-		m, err := matcher.NewJSONMatcher([]matcher.JSONCondition{{Path: "ok", Expected: []byte(expected)}})
-		if err != nil {
-			t.Fatal(err)
-		}
-		return transport.PayloadMatcherAdapter{Matcher: m, TextOnly: true}
+	jsonMatcher := func(expected string) matchconfig.JSONMatcherConfig {
+		return matchconfig.JSONMatcherConfig{Conditions: []matchconfig.JSONConditionConfig{{Path: "ok", Expected: []byte(expected)}}}
 	}
 	tests := []struct {
-		name        string
-		messageType config.MessageType
-		wantType    ws.MessageType
-		payload     string
-		response    config.MatcherConfig
-		wantSuccess transport.ResponseMatcher
-		wantReject  transport.ResponseMatcher
+		name            string
+		messageType     config.MessageType
+		wantType        ws.MessageType
+		payload         string
+		response        *config.ResponseMatcherConfig
+		success, reject string
+		textOnly        bool
 	}{
-		{"send only", config.MessageText, ws.MessageText, "hello", nil, nil, nil},
+		{"send only", config.MessageText, ws.MessageText, "hello", nil, "", "", false},
 		{"exact", config.MessageText, ws.MessageText, "hello",
-			config.ExactMatcherConfig{Expected: exact}, transport.PayloadMatcherAdapter{Matcher: matcher.ExactMatcher{Expected: []byte("ready")}}, nil},
+			&config.ResponseMatcherConfig{SuccessMatcher: matchconfig.ExactMatcherConfig{Expected: []byte("ready")}}, "ready", "", false},
 		{"contains", config.MessageBinary, ws.MessageBinary, "\x00\xff",
-			config.ContainsMatcherConfig{Expected: contains}, transport.PayloadMatcherAdapter{Matcher: matcher.ContainsMatcher{Expected: []byte("ack")}}, nil},
+			&config.ResponseMatcherConfig{SuccessMatcher: matchconfig.ContainsMatcherConfig{Expected: []byte("ack")}}, "acknowledged", "", false},
 		{"regex", config.MessageText, ws.MessageText, "start",
-			config.RegexMatcherConfig{Pattern: "^ok$"}, transport.PayloadMatcherAdapter{Matcher: matcher.RegexMatcher{Pattern: regexp.MustCompile("^ok$")}, TextOnly: true}, nil},
+			&config.ResponseMatcherConfig{SuccessMatcher: matchconfig.RegexMatcherConfig{Pattern: "^ok$"}}, "ok", "", true},
 		{"json", config.MessageText, ws.MessageText, "subscribe",
-			config.JSONMatcherConfig{
-				MatchConditions: []config.JSONConditionConfig{{Path: "ok", Expected: []byte("true")}},
-			}, jsonMatcher("true"), nil},
+			&config.ResponseMatcherConfig{SuccessMatcher: jsonMatcher("true")}, `{"ok":true}`, "", true},
 		{"json with rejection", config.MessageText, ws.MessageText, "subscribe",
-			config.JSONMatcherConfig{
-				MatchConditions:  []config.JSONConditionConfig{{Path: "ok", Expected: []byte("true")}},
-				RejectConditions: []config.JSONConditionConfig{{Path: "ok", Expected: []byte("false")}},
-			}, jsonMatcher("true"), jsonMatcher("false")},
+			&config.ResponseMatcherConfig{SuccessMatcher: jsonMatcher("true"), RejectMatcher: jsonMatcher("false")}, `{"ok":true}`, `{"ok":false}`, true},
 	}
 
 	for _, tt := range tests {
@@ -64,29 +53,42 @@ func TestBuildWebSocketInitialization(t *testing.T) {
 				t.Fatal(err)
 			}
 			payload[0]++
-			switch response := tt.response.(type) {
-			case config.ExactMatcherConfig:
-				response.Expected[0]++
-			case config.ContainsMatcherConfig:
-				response.Expected[0]++
-			case config.JSONMatcherConfig:
-				response.MatchConditions[0].Expected[0]++
-				if len(response.RejectConditions) > 0 {
-					response.RejectConditions[0].Expected[0]++
+			if len(got.Steps) != 1 || got.MaxPendingBytes != 128 || got.MaxPendingEvents != 2 {
+				t.Fatalf("unexpected options: %+v", got)
+			}
+			step := got.Steps[0]
+			want := transport.InitialMessage{Type: tt.wantType, Payload: []byte(tt.payload)}
+			if !reflect.DeepEqual(step.Message, want) || step.ResponseTimeout != time.Second {
+				t.Fatalf("unexpected step: %+v", step)
+			}
+			check := func(name string, m transport.ResponseMatcher, match, miss string) {
+				t.Helper()
+				if match == "" {
+					if m != nil {
+						t.Errorf("unexpected %s matcher: %v", name, m)
+					}
+					return
+				}
+				if m == nil {
+					t.Fatalf("missing %s matcher", name)
+				}
+				for _, tc := range []struct {
+					kind    ws.MessageType
+					payload string
+					want    bool
+				}{
+					{ws.MessageText, match, true},
+					{ws.MessageBinary, match, !tt.textOnly},
+					{ws.MessageText, miss, false},
+				} {
+					ok, err := m.Match(tc.kind, []byte(tc.payload))
+					if err != nil || ok != tc.want {
+						t.Errorf("%s.Match(%v, %q) = (%t, %v), want %t", name, tc.kind, tc.payload, ok, err, tc.want)
+					}
 				}
 			}
-			want := transport.InitializationOptions{
-				MaxPendingEvents: 2, MaxPendingBytes: 128,
-				Steps: []transport.InitializationStep{{
-					Message:         transport.InitialMessage{Type: tt.wantType, Payload: []byte(tt.payload)},
-					SuccessMatcher:  tt.wantSuccess,
-					RejectMatcher:   tt.wantReject,
-					ResponseTimeout: time.Second,
-				}},
-			}
-			if !reflect.DeepEqual(got, want) {
-				t.Fatalf("initialization options = %+v, want %+v", got, want)
-			}
+			check("success", step.SuccessMatcher, tt.success, tt.reject)
+			check("reject", step.RejectMatcher, tt.reject, tt.success)
 		})
 	}
 }
@@ -100,8 +102,10 @@ func TestBuildWebSocketInitializationInvalid(t *testing.T) {
 	}{
 		{"unknown message type", config.InitializationStepConfig{}, "unsupported initial message type"},
 		{"invalid text", config.InitializationStepConfig{Message: config.MessageConfig{Type: config.MessageText, Payload: []byte{0xff}}}, "valid UTF-8"},
-		{"invalid regex", config.InitializationStepConfig{Message: text, Response: config.RegexMatcherConfig{Pattern: "("}}, "invalid regex"},
-		{"missing timeout", config.InitializationStepConfig{Message: text, Response: config.ExactMatcherConfig{Expected: []byte("ok")}}, "response timeout must be positive"},
+		{"invalid regex", config.InitializationStepConfig{Message: text, Response: &config.ResponseMatcherConfig{SuccessMatcher: matchconfig.RegexMatcherConfig{Pattern: "("}}}, "invalid regex"},
+		{"missing success", config.InitializationStepConfig{Message: text, Response: &config.ResponseMatcherConfig{}}, "success matcher is required"},
+		{"invalid reject", config.InitializationStepConfig{Message: text, Response: &config.ResponseMatcherConfig{SuccessMatcher: matchconfig.ExactMatcherConfig{}, RejectMatcher: matchconfig.JSONMatcherConfig{}}}, "reject matcher: JSON matcher requires conditions"},
+		{"missing timeout", config.InitializationStepConfig{Message: text, Response: &config.ResponseMatcherConfig{SuccessMatcher: matchconfig.ExactMatcherConfig{Expected: []byte("ok")}}}, "response timeout must be positive"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

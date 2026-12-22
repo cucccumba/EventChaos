@@ -23,7 +23,7 @@ type InitializationConfig struct {
 
 type InitializationStepConfig struct {
 	Message         MessageConfig
-	Response        MatcherConfig
+	Response        *ResponseMatcherConfig
 	ResponseTimeout time.Duration
 }
 
@@ -81,7 +81,7 @@ func validateInitializationStep(
 		return cfg, err
 	}
 
-	cfg.Response, err = validateMatcher(
+	cfg.Response, err = validateResponseMatcher(
 		responseParams,
 	)
 	if err != nil {

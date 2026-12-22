@@ -3,11 +3,10 @@ package factory
 import (
 	"bytes"
 	"fmt"
-	"regexp"
 
 	ws "github.com/coder/websocket"
 
-	"github.com/cucccumba/eventchaos/internal/matcher"
+	matchconfig "github.com/cucccumba/eventchaos/internal/scenario/matcher"
 	config "github.com/cucccumba/eventchaos/internal/scenario/websocket"
 	transport "github.com/cucccumba/eventchaos/internal/transport/websocket"
 )
@@ -61,6 +60,70 @@ func buildWebSocketInitialization(
 	return options, options.Validate()
 }
 
+func buildResponseMatchers(
+	cfg *config.ResponseMatcherConfig,
+) (
+	success transport.ResponseMatcher,
+	reject transport.ResponseMatcher,
+	err error,
+) {
+	if cfg == nil {
+		return nil, nil, nil
+	}
+
+	if cfg.SuccessMatcher == nil {
+		return nil, nil, fmt.Errorf(
+			"success matcher is required",
+		)
+	}
+
+	success, err = buildResponseMatcher(
+		cfg.SuccessMatcher,
+	)
+	if err != nil {
+		return nil, nil, fmt.Errorf(
+			"success matcher: %w", err,
+		)
+	}
+
+	reject, err = buildResponseMatcher(
+		cfg.RejectMatcher,
+	)
+	if err != nil {
+		return nil, nil, fmt.Errorf(
+			"reject matcher: %w", err,
+		)
+	}
+
+	return success, reject, nil
+}
+
+func buildResponseMatcher(
+	cfg matchconfig.PayloadMatcherConfig,
+) (transport.ResponseMatcher, error) {
+	if cfg == nil {
+		return nil, nil
+	}
+
+	m, err := BuildPayloadMatcher(cfg)
+	if err != nil {
+		return nil, err
+	}
+
+	textOnly := false
+
+	switch cfg.(type) {
+	case matchconfig.RegexMatcherConfig,
+		matchconfig.JSONMatcherConfig:
+		textOnly = true
+	}
+
+	return transport.PayloadMatcherAdapter{
+		Matcher:  m,
+		TextOnly: textOnly,
+	}, nil
+}
+
 func buildInitialMessage(
 	cfg config.MessageConfig,
 ) (transport.InitialMessage, error) {
@@ -85,68 +148,4 @@ func buildInitialMessage(
 	}
 
 	return message, message.Validate()
-}
-
-func buildResponseMatchers(
-	cfg config.MatcherConfig,
-) (
-	success transport.ResponseMatcher,
-	reject transport.ResponseMatcher,
-	err error,
-) {
-	switch c := cfg.(type) {
-	case nil:
-		return nil, nil, nil
-
-	case config.ExactMatcherConfig:
-		return transport.PayloadMatcherAdapter{
-			Matcher: matcher.ExactMatcher{
-				Expected: bytes.Clone(c.Expected),
-			},
-		}, nil, nil
-
-	case config.ContainsMatcherConfig:
-		return transport.PayloadMatcherAdapter{
-			Matcher: matcher.ContainsMatcher{
-				Expected: bytes.Clone(c.Expected),
-			},
-		}, nil, nil
-
-	case config.RegexMatcherConfig:
-		pattern, err := regexp.Compile(c.Pattern)
-		if err != nil {
-			return nil, nil, fmt.Errorf(
-				"invalid regex pattern",
-			)
-		}
-
-		return transport.PayloadMatcherAdapter{
-			Matcher: matcher.RegexMatcher{
-				Pattern: pattern,
-			},
-			TextOnly: true,
-		}, nil, nil
-
-	case config.JSONMatcherConfig:
-		success, err = buildJSONMatcher(c.MatchConditions)
-		if err != nil || len(c.RejectConditions) == 0 {
-			return success, nil, err
-		}
-		reject, err = buildJSONMatcher(c.RejectConditions)
-		return success, reject, err
-
-	default:
-		return nil, nil, fmt.Errorf(
-			"unsupported matcher config: %T",
-			cfg,
-		)
-	}
-}
-
-func buildJSONMatcher(conditions []config.JSONConditionConfig) (transport.ResponseMatcher, error) {
-	m, err := matcher.NewJSONMatcher(conditions)
-	if err != nil {
-		return nil, err
-	}
-	return transport.PayloadMatcherAdapter{Matcher: m, TextOnly: true}, nil
 }
