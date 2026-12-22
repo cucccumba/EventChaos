@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/cucccumba/eventchaos/internal/event"
+	"github.com/cucccumba/eventchaos/internal/matcher"
 	"github.com/cucccumba/eventchaos/internal/metrics"
 	"github.com/cucccumba/eventchaos/internal/transform/reorder"
 )
@@ -256,6 +257,103 @@ func TestEngineFlushWhileSourceBlocked(t *testing.T) {
 				stats.TerminationReason)
 		}
 	})
+}
+
+func TestEngineConditionalTimedFlush(t *testing.T) {
+	const timeout = time.Second
+	for _, tc := range []struct {
+		name        string
+		input       []string
+		limit       uint64
+		cancel      bool
+		wantReads   int
+		wantStopped bool
+		wantIDs     []string
+		wantTimes   []time.Duration
+	}{
+		{
+			name: "blocked source", input: []string{"a", "skip"},
+			wantReads: 3,
+			wantIDs:   []string{"skip", "a"}, wantTimes: []time.Duration{0, timeout},
+		},
+		{
+			name: "cancel before flush", input: []string{"a", "skip"}, cancel: true,
+			wantReads: 3, wantStopped: true,
+			wantIDs: []string{"skip"}, wantTimes: []time.Duration{0},
+		},
+		{
+			name: "limit on bypass", input: []string{"a", "skip"}, limit: 1,
+			wantReads: 2,
+			wantIDs:   []string{"skip"}, wantTimes: []time.Duration{0},
+		},
+		{
+			name: "limit during flush", input: []string{"a", "skip", "a"}, limit: 2,
+			wantReads: 4, wantStopped: true,
+			wantIDs: []string{"skip", "a"}, wantTimes: []time.Duration{0, timeout},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				p, err := NewPipelineWithSteps(PipelineStep{
+					Transformer: testReorderWindow(t, 5, timeout),
+					Matcher:     matcher.IDMatcher{Matcher: matcher.ExactMatcher{Expected: []byte("a")}},
+				})
+				if err != nil {
+					t.Fatal(err)
+				}
+				ctx, cancel := context.WithCancel(t.Context())
+				defer cancel()
+				if tc.cancel {
+					time.AfterFunc(timeout/2, cancel)
+				}
+
+				reads := 0
+				stopped := false
+				source := interruptibleTestSource{next: func(ctx context.Context) (event.Event, error) {
+					reads++
+					if reads <= len(tc.input) {
+						return event.Event{ID: tc.input[reads-1]}, nil
+					}
+					select {
+					case <-ctx.Done():
+						stopped = true
+						return event.Event{}, context.Cause(ctx)
+					case <-time.After(2 * timeout):
+						return event.Event{}, io.EOF
+					}
+				}}
+				start := time.Now()
+				var ids []string
+				var times []time.Duration
+				sink := engineTestSink(func(e event.Event) error {
+					ids = append(ids, e.ID)
+					times = append(times, time.Since(start))
+					return nil
+				})
+				stats, err := New(source, p, sink).RunWithLimits(ctx, EventLimits{MaxPublishedEvents: tc.limit})
+				if tc.cancel {
+					if !errors.Is(err, context.Canceled) {
+						t.Fatalf("RunWithLimits returned %v, want context.Canceled", err)
+					}
+				} else {
+					wantReason := SourceExhausted
+					if tc.limit > 0 {
+						wantReason = MaxPublishedEvents
+					}
+					if err != nil || stats.TerminationReason != wantReason {
+						t.Fatalf("termination %v, error %v, want %v", stats.TerminationReason, err, wantReason)
+					}
+				}
+				if !slices.Equal(ids, tc.wantIDs) || !slices.Equal(times, tc.wantTimes) {
+					t.Fatalf("published %v at %v, want %v at %v", ids, times, tc.wantIDs, tc.wantTimes)
+				}
+				if reads != tc.wantReads || stopped != tc.wantStopped ||
+					stats.InputEvents != uint64(len(tc.input)) || stats.PublishedEvents != uint64(len(tc.wantIDs)) {
+					t.Fatalf("reads %d, stopped %t, stats %+v", reads, stopped, stats)
+				}
+			})
+		})
+	}
 }
 
 func testReorderWindow(t *testing.T, size int, timeout time.Duration) Transformer {

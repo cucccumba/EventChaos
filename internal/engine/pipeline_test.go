@@ -547,3 +547,121 @@ func TestPipelineFlushDue(t *testing.T) {
 		})
 	}
 }
+
+type conditionalReorderTest struct {
+	p   *Pipeline
+	ids []string
+}
+
+func newConditionalReorderTest(t *testing.T) *conditionalReorderTest {
+	t.Helper()
+	window, err := reorder.NewWithFlushTimeout(3, 42, time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := NewPipelineWithSteps(PipelineStep{
+		Transformer: window,
+		Matcher:     matcher.KeyMatcher{Matcher: matcher.ExactMatcher{Expected: []byte("match")}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return &conditionalReorderTest{p: p}
+}
+
+func (r *conditionalReorderTest) emit(e event.Event) error {
+	r.ids = append(r.ids, e.ID)
+	return nil
+}
+
+func (r *conditionalReorderTest) process(t *testing.T, key string, ids ...string) {
+	t.Helper()
+	for _, id := range ids {
+		if err := r.p.Process(t.Context(), event.Event{ID: id, Key: []byte(key)}, r.emit); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func TestConditionalReorderWindow(t *testing.T) {
+	r := newConditionalReorderTest(t)
+	r.process(t, "match", "a")
+	r.process(t, "other", "x")
+	r.process(t, "match", "b")
+	if !slices.Equal(r.ids, []string{"x"}) {
+		t.Fatalf("before third match emitted %v, want only x", r.ids)
+	}
+	r.process(t, "match", "c")
+	slices.Sort(r.ids[1:])
+	if !slices.Equal(r.ids, []string{"x", "a", "b", "c"}) {
+		t.Fatalf("unexpected window output %v", r.ids)
+	}
+	checkNextFlushAt(t, r.p, time.Time{}, false)
+}
+
+func TestConditionalReorderFlush(t *testing.T) {
+	r := newConditionalReorderTest(t)
+	r.process(t, "match", "a")
+	r.process(t, "other", "x")
+	if !slices.Equal(r.ids, []string{"x"}) {
+		t.Fatalf("before flush emitted %v, want only x", r.ids)
+	}
+	if err := r.p.Flush(t.Context(), r.emit); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(r.ids, []string{"x", "a"}) {
+		t.Fatalf("after flush emitted %v, want [x a]", r.ids)
+	}
+	checkNextFlushAt(t, r.p, time.Time{}, false)
+}
+
+func TestConditionalReorderDeadline(t *testing.T) {
+	r := newConditionalReorderTest(t)
+	r.process(t, "other", "x")
+	checkNextFlushAt(t, r.p, time.Time{}, false)
+	r.process(t, "match", "a")
+	deadline, ok := r.p.NextFlushAt()
+	if !ok {
+		t.Fatal("missing deadline after match")
+	}
+	r.process(t, "other", "y")
+	checkNextFlushAt(t, r.p, deadline, true)
+}
+
+func TestConditionalReorderFlushDue(t *testing.T) {
+	r := newConditionalReorderTest(t)
+	r.process(t, "match", "a")
+	r.process(t, "other", "x")
+	deadline, ok := r.p.NextFlushAt()
+	if !ok {
+		t.Fatal("missing deadline after match")
+	}
+	if err := r.p.FlushDue(t.Context(), deadline.Add(-time.Nanosecond), r.emit); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(r.ids, []string{"x"}) {
+		t.Fatalf("before deadline emitted %v, want only x", r.ids)
+	}
+	if err := r.p.FlushDue(t.Context(), deadline, r.emit); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(r.ids, []string{"x", "a"}) {
+		t.Fatalf("at deadline emitted %v, want [x a]", r.ids)
+	}
+	checkNextFlushAt(t, r.p, time.Time{}, false)
+}
+
+func TestConditionalReorderDeterminism(t *testing.T) {
+	baseline := newConditionalReorderTest(t)
+	mixed := newConditionalReorderTest(t)
+	ids := []string{"a", "b", "c", "d", "e", "f"}
+	baseline.process(t, "match", ids...)
+	for _, id := range ids {
+		mixed.process(t, "other", "x")
+		mixed.process(t, "match", id)
+	}
+	got := slices.DeleteFunc(mixed.ids, func(id string) bool { return id == "x" })
+	if len(got) != len(ids) || !slices.Equal(got, baseline.ids) {
+		t.Fatalf("matched order with bypass %v, without bypass %v", got, baseline.ids)
+	}
+}

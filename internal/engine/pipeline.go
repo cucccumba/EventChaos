@@ -88,6 +88,10 @@ func (p *Pipeline) processFrom(
 		return p.processFrom(ctx, index+1, e, emit)
 	}
 
+	if ctx.Err() != nil {
+		return context.Cause(ctx)
+	}
+
 	transformer := step.Transformer
 	stats := &p.stats[index]
 
