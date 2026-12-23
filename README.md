@@ -21,12 +21,15 @@ Test how your application behaves when events are duplicated, lost, reordered, o
 - **Reorder** — simulate out-of-order delivery.
 - **Sync Delay** — simulate slow event delivery.
 - **Deterministic execution** — reproduce transformation decisions using a seed.
+- **Conditional event matching** — target chaos transformations
+  at specific events using payload patterns, regular expressions,
+  JSONPath expressions, event metadata, and logical conditions.
+- **Selective fault injection** — protect non-matching
+  application messages from individual chaos transformations.
 - **Execution metrics** — inspect the effects of each transformer.
-- **Streaming architecture** — process events incrementally.
 - **Transport-agnostic design** — independent source and sink implementations.
 - **Declarative scenarios** — define reproducible chaos experiments using YAML.
 - **Composable pipelines** — configure transformer order and reuse transformer types.
-- **Environment substitution** — parameterize scenarios for different environments.
 - **Execution reports** — generate machine-readable JSON reports for CI/CD integration.
 - **WebSocket integration** — apply chaos transformations
   to live event streams and deliver events to WebSocket clients.
@@ -40,8 +43,6 @@ Test how your application behaves when events are duplicated, lost, reordered, o
   HTTP handshake headers to upstream servers.
 - **WebSocket subprotocol negotiation** — preserve compatible
   application protocols across proxied connections.
-- **Directional execution reports** — inspect independent
-  transformer metrics, connection lifecycle, and termination reasons.
 - **Scenario execution limits** — bound streaming and
   bidirectional proxy experiments by duration, input events,
   or successfully published events.
@@ -252,6 +253,44 @@ On Linux or macOS, use `./eventchaos` when running a local binary.
 See [Declarative Scenarios](docs/scenarios.md) to create
 custom chaos experiments.
 
+### Target Specific Events
+
+Use a `when` condition to apply transformations only
+to selected events.
+
+Replace the transformer configuration with:
+
+```yaml
+transforms:
+  - type: duplicate
+    probability: 1.0
+    when:
+      type: payload
+      matcher:
+        type: json
+        match:
+          - path: $.type
+            expected: updated
+```
+
+Only events of type `updated` will be duplicated.
+
+Given the event stream from the previous example,
+the resulting output is:
+
+```json
+{"id":"1","type":"created"}
+{"id":"2","type":"updated"}
+{"id":"2","type":"updated"}
+{"id":"3","type":"deleted"}
+```
+
+Conditional matching is supported by all available
+transformers in both streaming and proxy scenarios.
+
+See [Conditional Event Matching](docs/matching.md)
+for additional examples.
+
 ### Example Scenarios
 
 The repository includes ready-to-use scenarios for recorded
@@ -334,6 +373,7 @@ script, a monitoring client, and a reproducible chaos scenario.
 |---|---|
 | [Configuration](docs/configuration.md) | Configuration parameters and defaults |
 | [Transformers](docs/transformers.md) | Available transformations and their behavior |
+| [Conditional Event Matching](docs/matching.md) | Targeted fault injection, payload and metadata matchers, JSONPath, and logical conditions |
 | [Execution Metrics](docs/metrics.md) | Execution statistics and interpretation |
 | [Declarative Scenarios](docs/scenarios.md) | YAML scenario definitions and execution |
 | [Execution Reports](docs/reports.md) | Machine-readable reports and CI/CD integration |
@@ -352,6 +392,7 @@ Upcoming milestones:
 
 - [x] WebSocket integration and bidirectional chaos proxy.
 - [x] Declarative YAML scenarios.
+- [x] Conditional event matching.
 - [ ] Targeted Chaos Injection
 - [ ] Scenario Validation & Observability
 - [ ] Kafka integration.
