@@ -35,6 +35,89 @@ func (s engineTestSink) Publish(_ context.Context, e event.Event) error {
 	return s(e)
 }
 
+func TestEngineMatchingMetrics(t *testing.T) {
+	matchA := matcher.IDMatcher{Matcher: matcher.ExactMatcher{Expected: []byte("a")}}
+	for _, tc := range []struct {
+		name    string
+		matcher matcher.EventMatcher
+		ids     []string
+		want    TransformerStats
+	}{
+		{
+			name: "MATCH-METRICS-01 unconditional", ids: []string{"a", "b"},
+			want: TransformerStats{InputEvents: 2, OutputEvents: 2},
+		},
+		{
+			name: "MATCH-METRICS-02 all", matcher: matchA, ids: []string{"a", "a"},
+			want: TransformerStats{Conditional: true, MatchedEvents: 2, InputEvents: 2, OutputEvents: 2},
+		},
+		{
+			name: "MATCH-METRICS-03 none", matcher: matchA, ids: []string{"b", "c"},
+			want: TransformerStats{Conditional: true, SkippedEvents: 2},
+		},
+		{
+			name: "MATCH-METRICS-04 partial", matcher: matchA, ids: []string{"a", "b", "a"},
+			want: TransformerStats{Conditional: true, MatchedEvents: 2, SkippedEvents: 1, InputEvents: 2, OutputEvents: 2},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			stage := pipelineTestStage{name: "pass", apply: func(e event.Event) ([]event.Event, error) {
+				return []event.Event{e}, nil
+			}}
+			p, err := NewPipelineWithSteps(PipelineStep{Transformer: stage, Matcher: tc.matcher})
+			if err != nil {
+				t.Fatal(err)
+			}
+			source := &engineTestSource{ids: tc.ids, end: io.EOF}
+			var ids []string
+			sink := engineTestSink(func(e event.Event) error {
+				ids = append(ids, e.ID)
+				return nil
+			})
+			stats, err := New(source, p, sink).Run(t.Context())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !slices.Equal(ids, tc.ids) {
+				t.Errorf("published %v, want %v", ids, tc.ids)
+			}
+			want := tc.want
+			want.Name = stage.Name()
+			if !slices.Equal(stats.Transformers, []TransformerStats{want}) {
+				t.Errorf("transformers %+v, want [%+v]", stats.Transformers, want)
+			}
+		})
+	}
+}
+
+// MATCH-METRICS-08
+func TestEngineMatchingMetricsOnApplyError(t *testing.T) {
+	failure := errors.New("apply failed")
+	p, err := NewPipelineWithSteps(PipelineStep{
+		Matcher: matcher.IDMatcher{Matcher: matcher.ExactMatcher{Expected: []byte("a")}},
+		Transformer: pipelineTestStage{name: "fail", apply: func(event.Event) ([]event.Event, error) {
+			return nil, failure
+		}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	source := &engineTestSource{ids: []string{"skip", "a", "unread"}, end: io.EOF}
+	sink := engineTestSink(func(event.Event) error { return nil })
+	stats, err := New(source, p, sink).Run(t.Context())
+	if !errors.Is(err, failure) {
+		t.Fatalf("Run returned %v, want %v", err, failure)
+	}
+	want := TransformerStats{
+		Name: "fail", Conditional: true, MatchedEvents: 1, SkippedEvents: 1,
+		InputEvents: 1, ApplyErrors: 1,
+	}
+	if stats.InputEvents != 2 || stats.PublishedEvents != 1 ||
+		!slices.Equal(stats.Transformers, []TransformerStats{want}) {
+		t.Errorf("partial stats %+v, want two inputs, one published and [%+v]", stats, want)
+	}
+}
+
 func TestEngineCancellation(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()

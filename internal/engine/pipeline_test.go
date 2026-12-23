@@ -146,11 +146,13 @@ func TestPipelineSkippedStepPropagatesEmitError(t *testing.T) {
 	if !errors.Is(err, failure) {
 		t.Errorf("Process returned %v, want %v", err, failure)
 	}
-	if got := p.Stats()[0]; got != (TransformerStats{Name: "skipped"}) {
+	want := TransformerStats{Name: "skipped", Conditional: true, SkippedEvents: 1}
+	if got := p.Stats()[0]; got != want {
 		t.Errorf("unexpected counters for skipped step: %+v", got)
 	}
 }
 
+// MATCH-METRICS-05
 func TestPipelineConditionalSteps(t *testing.T) {
 	now := time.Unix(100, 0)
 	for _, operation := range []string{"process", "flush", "flushDue"} {
@@ -204,8 +206,8 @@ func TestPipelineConditionalSteps(t *testing.T) {
 				t.Errorf("emitted %v, want %v", ids, want)
 			}
 			want := []TransformerStats{
-				{Name: "expand", InputEvents: inputs, OutputEvents: 2},
-				{Name: "matched", InputEvents: 1, OutputEvents: 1},
+				{Name: "expand", InputEvents: inputs, OutputEvents: 2, Conditional: true, MatchedEvents: inputs},
+				{Name: "matched", InputEvents: 1, OutputEvents: 1, Conditional: true, MatchedEvents: 1, SkippedEvents: 1},
 				{Name: "all", InputEvents: 2, OutputEvents: 2},
 			}
 			if got := p.Stats(); !slices.Equal(got, want) {
@@ -599,6 +601,16 @@ func TestConditionalReorderWindow(t *testing.T) {
 	checkNextFlushAt(t, r.p, time.Time{}, false)
 }
 
+func (r *conditionalReorderTest) checkStats(t *testing.T, buffered, output uint64) {
+	t.Helper()
+	got := r.p.Stats()[0]
+	if !got.Conditional || got.MatchedEvents != 1 || got.SkippedEvents != 1 ||
+		got.InputEvents != 1 || got.BufferedEvents != buffered || got.OutputEvents != output {
+		t.Errorf("reorder stats %+v, want one match, one skip, buffered=%d, output=%d", got, buffered, output)
+	}
+}
+
+// MATCH-METRICS-06
 func TestConditionalReorderFlush(t *testing.T) {
 	r := newConditionalReorderTest(t)
 	r.process(t, "match", "a")
@@ -606,9 +618,11 @@ func TestConditionalReorderFlush(t *testing.T) {
 	if !slices.Equal(r.ids, []string{"x"}) {
 		t.Fatalf("before flush emitted %v, want only x", r.ids)
 	}
+	r.checkStats(t, 1, 0)
 	if err := r.p.Flush(t.Context(), r.emit); err != nil {
 		t.Fatal(err)
 	}
+	r.checkStats(t, 0, 1)
 	if !slices.Equal(r.ids, []string{"x", "a"}) {
 		t.Fatalf("after flush emitted %v, want [x a]", r.ids)
 	}
@@ -628,6 +642,7 @@ func TestConditionalReorderDeadline(t *testing.T) {
 	checkNextFlushAt(t, r.p, deadline, true)
 }
 
+// MATCH-METRICS-07
 func TestConditionalReorderFlushDue(t *testing.T) {
 	r := newConditionalReorderTest(t)
 	r.process(t, "match", "a")
@@ -642,9 +657,11 @@ func TestConditionalReorderFlushDue(t *testing.T) {
 	if !slices.Equal(r.ids, []string{"x"}) {
 		t.Fatalf("before deadline emitted %v, want only x", r.ids)
 	}
+	r.checkStats(t, 1, 0)
 	if err := r.p.FlushDue(t.Context(), deadline, r.emit); err != nil {
 		t.Fatal(err)
 	}
+	r.checkStats(t, 0, 1)
 	if !slices.Equal(r.ids, []string{"x", "a"}) {
 		t.Fatalf("at deadline emitted %v, want [x a]", r.ids)
 	}

@@ -60,4 +60,8 @@ type TransformerStats struct {
 
 	ApplyErrors uint64 `json:"apply_errors"`
 	FlushErrors uint64 `json:"flush_errors"`
+
+	Conditional   bool   `json:"conditional"`
+	MatchedEvents uint64 `json:"matched_events"`
+	SkippedEvents uint64 `json:"skipped_events"`
 }

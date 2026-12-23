@@ -52,6 +52,7 @@ func NewPipelineWithSteps(
 		}
 
 		stats[i].Name = step.Transformer.Name()
+		stats[i].Conditional = step.Matcher != nil
 	}
 
 	return &Pipeline{
@@ -83,9 +84,18 @@ func (p *Pipeline) processFrom(
 	}
 
 	step := p.steps[index]
+	stats := &p.stats[index]
 
-	if step.Matcher != nil && !step.Matcher.Match(e) {
-		return p.processFrom(ctx, index+1, e, emit)
+	if step.Matcher != nil {
+		if !step.Matcher.Match(e) {
+			stats.SkippedEvents++
+
+			return p.processFrom(
+				ctx, index+1, e, emit,
+			)
+		}
+
+		stats.MatchedEvents++
 	}
 
 	if ctx.Err() != nil {
@@ -93,7 +103,6 @@ func (p *Pipeline) processFrom(
 	}
 
 	transformer := step.Transformer
-	stats := &p.stats[index]
 
 	stats.InputEvents++
 

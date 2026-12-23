@@ -112,6 +112,10 @@ func mapStats(stats engine.Stats) ExecutionStats {
 
 				ApplyErrors: transformer.ApplyErrors,
 				FlushErrors: transformer.FlushErrors,
+
+				Conditional:   transformer.Conditional,
+				MatchedEvents: transformer.MatchedEvents,
+				SkippedEvents: transformer.SkippedEvents,
 			},
 		)
 	}

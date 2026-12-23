@@ -24,6 +24,10 @@ type TransformerStats struct {
 	ApplyErrors  uint64
 	FlushErrors  uint64
 
+	Conditional   bool
+	MatchedEvents uint64
+	SkippedEvents uint64
+
 	metrics.TransformerMetrics
 }
 
