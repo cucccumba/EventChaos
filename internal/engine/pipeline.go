@@ -7,24 +7,58 @@ import (
 	"time"
 
 	"github.com/cucccumba/eventchaos/internal/event"
+	"github.com/cucccumba/eventchaos/internal/matcher"
 )
 
 type Pipeline struct {
-	transformers []Transformer
-	stats        []TransformerStats
+	steps []PipelineStep
+	stats []TransformerStats
+}
+
+type PipelineStep struct {
+	Transformer Transformer
+	Matcher     matcher.EventMatcher
 }
 
 func NewPipeline(transformers ...Transformer) *Pipeline {
 	stats := make([]TransformerStats, len(transformers))
+	steps := make([]PipelineStep, len(transformers))
 
 	for i, transformer := range transformers {
+		steps[i].Transformer = transformer
 		stats[i].Name = transformer.Name()
 	}
 
 	return &Pipeline{
-		transformers: slices.Clone(transformers),
-		stats:        stats,
+		steps: steps,
+		stats: stats,
 	}
+}
+
+func NewPipelineWithSteps(
+	steps ...PipelineStep,
+) (*Pipeline, error) {
+	stats := make([]TransformerStats, len(steps))
+
+	for i, step := range steps {
+		if step.Transformer == nil {
+			return nil, fmt.Errorf("step %d: transformer must not be nil", i)
+		}
+
+		if step.Matcher != nil {
+			if err := step.Matcher.Validate(); err != nil {
+				return nil, fmt.Errorf("step %d: %w", i, err)
+			}
+		}
+
+		stats[i].Name = step.Transformer.Name()
+		stats[i].Conditional = step.Matcher != nil
+	}
+
+	return &Pipeline{
+		steps: slices.Clone(steps),
+		stats: stats,
+	}, nil
 }
 
 func (p *Pipeline) Process(
@@ -45,12 +79,30 @@ func (p *Pipeline) processFrom(
 		return context.Cause(ctx)
 	}
 
-	if index == len(p.transformers) {
+	if index == len(p.steps) {
 		return emit(e)
 	}
 
-	transformer := p.transformers[index]
+	step := p.steps[index]
 	stats := &p.stats[index]
+
+	if step.Matcher != nil {
+		if !step.Matcher.Match(e) {
+			stats.SkippedEvents++
+
+			return p.processFrom(
+				ctx, index+1, e, emit,
+			)
+		}
+
+		stats.MatchedEvents++
+	}
+
+	if ctx.Err() != nil {
+		return context.Cause(ctx)
+	}
+
+	transformer := step.Transformer
 
 	stats.InputEvents++
 
@@ -83,12 +135,12 @@ func (p *Pipeline) Flush(
 	ctx context.Context,
 	emit func(event.Event) error,
 ) error {
-	for index, transformer := range p.transformers {
+	for index, step := range p.steps {
 		if ctx.Err() != nil {
 			return context.Cause(ctx)
 		}
 
-		events, err := transformer.Flush(ctx)
+		events, err := step.Transformer.Flush(ctx)
 
 		if err != nil {
 			p.stats[index].FlushErrors++
@@ -96,7 +148,7 @@ func (p *Pipeline) Flush(
 			return fmt.Errorf(
 				"flush transformer %d (%s): %w",
 				index,
-				transformer.Name(),
+				step.Transformer.Name(),
 				err,
 			)
 		}
@@ -116,8 +168,8 @@ func (p *Pipeline) NextFlushAt() (time.Time, bool) {
 	var earliest time.Time
 	found := false
 
-	for _, transformer := range p.transformers {
-		timed, ok := transformer.(TimedTransformer)
+	for _, step := range p.steps {
+		timed, ok := step.Transformer.(TimedTransformer)
 		if !ok {
 			continue
 		}
@@ -141,12 +193,12 @@ func (p *Pipeline) FlushDue(
 	now time.Time,
 	emit func(event.Event) error,
 ) error {
-	for index, transformer := range p.transformers {
+	for index, step := range p.steps {
 		if ctx.Err() != nil {
 			return context.Cause(ctx)
 		}
 
-		timed, ok := transformer.(TimedTransformer)
+		timed, ok := step.Transformer.(TimedTransformer)
 		if !ok {
 			continue
 		}
@@ -163,7 +215,7 @@ func (p *Pipeline) FlushDue(
 			return fmt.Errorf(
 				"timed flush transformer %d (%s): %w",
 				index,
-				transformer.Name(),
+				step.Transformer.Name(),
 				err,
 			)
 		}
@@ -183,9 +235,9 @@ func (p *Pipeline) FlushDue(
 func (p *Pipeline) Stats() []TransformerStats {
 	result := slices.Clone(p.stats)
 
-	for i, transformer := range p.transformers {
+	for i, step := range p.steps {
 		result[i].TransformerMetrics =
-			transformer.Metrics()
+			step.Transformer.Metrics()
 	}
 
 	return result

@@ -58,8 +58,8 @@ func (g *gatedPassthrough) Apply(ctx context.Context, ev event.Event) ([]event.E
 	}
 }
 
-func (g *gatedPassthrough) factory(int64) ([]engine.Transformer, error) {
-	return []engine.Transformer{g}, nil
+func (g *gatedPassthrough) factory(int64) ([]engine.PipelineStep, error) {
+	return []engine.PipelineStep{{Transformer: g}}, nil
 }
 
 func TestProxyNormalCloseDrainsReadBuffer(t *testing.T) {
@@ -71,11 +71,11 @@ func TestProxyNormalCloseDrainsReadBuffer(t *testing.T) {
 			forward.flush = func(context.Context) error { return nil }
 			client, peer, done := newChaosProxy(t, ctx, func(o *Options) {
 				if direction == DownstreamToUpstream {
-					o.DownstreamToUpstream.TransformerFactory = forward.factory
-					o.UpstreamToDownstream.TransformerFactory = reverse.factory
+					o.DownstreamToUpstream.PipelineStepFactory = forward.factory
+					o.UpstreamToDownstream.PipelineStepFactory = reverse.factory
 				} else {
-					o.UpstreamToDownstream.TransformerFactory = forward.factory
-					o.DownstreamToUpstream.TransformerFactory = reverse.factory
+					o.UpstreamToDownstream.PipelineStepFactory = forward.factory
+					o.DownstreamToUpstream.PipelineStepFactory = reverse.factory
 				}
 			})
 			sender, receiver := peer, client
@@ -197,7 +197,7 @@ func TestProxyNormalCloseFlushTimeout(t *testing.T) {
 	}
 	client, _, done := newChaosProxy(t, ctx, func(o *Options) {
 		o.DrainTimeout = 50 * time.Millisecond
-		o.DownstreamToUpstream.TransformerFactory = gate.factory
+		o.DownstreamToUpstream.PipelineStepFactory = gate.factory
 	})
 	closeNormally(t, client)
 	result := awaitCloseResult(t, ctx, done)
@@ -233,7 +233,7 @@ func TestProxyNormalCloseFlushFailure(t *testing.T) {
 	gate := newGatedPassthrough()
 	gate.flush = func(context.Context) error { return wantErr }
 	client, _, done := newChaosProxy(t, ctx, func(o *Options) {
-		o.DownstreamToUpstream.TransformerFactory = gate.factory
+		o.DownstreamToUpstream.PipelineStepFactory = gate.factory
 	})
 	closeNormally(t, client)
 	result := awaitCloseResult(t, ctx, done)
@@ -251,7 +251,7 @@ func closeUpstreamWithQueuedEvent(
 	gate := newGatedPassthrough()
 	client, peer, done := newChaosProxy(t, ctx, func(o *Options) {
 		o.DrainTimeout = timeout
-		o.UpstreamToDownstream.TransformerFactory = gate.factory
+		o.UpstreamToDownstream.PipelineStepFactory = gate.factory
 	})
 	writeMessage(t, ctx, peer, ws.MessageText, []byte("in flight"))
 	select {
@@ -323,8 +323,8 @@ func TestProxyDisconnectDuringSyncDelay(
 		t,
 		ctx,
 		func(o *Options) {
-			o.DownstreamToUpstream.TransformerFactory =
-				func(seed int64) ([]engine.Transformer, error) {
+			o.DownstreamToUpstream.PipelineStepFactory =
+				func(seed int64) ([]engine.PipelineStep, error) {
 					tr, err := sync_delay.New(
 						1,
 						30*time.Second,
@@ -335,12 +335,10 @@ func TestProxyDisconnectDuringSyncDelay(
 						return nil, err
 					}
 
-					return []engine.Transformer{
-						&startedTransformer{
-							Transformer: tr,
-							started:     started,
-						},
-					}, nil
+					return []engine.PipelineStep{{Transformer: &startedTransformer{
+						Transformer: tr,
+						started:     started,
+					}}}, nil
 				}
 		},
 	)
@@ -416,8 +414,8 @@ func TestProxyOverflowDuringTransformation(
 					MaxBytes:  1024,
 				}
 
-			o.DownstreamToUpstream.TransformerFactory =
-				func(seed int64) ([]engine.Transformer, error) {
+			o.DownstreamToUpstream.PipelineStepFactory =
+				func(seed int64) ([]engine.PipelineStep, error) {
 					tr, err := sync_delay.New(
 						1,
 						30*time.Second,
@@ -428,12 +426,10 @@ func TestProxyOverflowDuringTransformation(
 						return nil, err
 					}
 
-					return []engine.Transformer{
-						&startedTransformer{
-							Transformer: tr,
-							started:     started,
-						},
-					}, nil
+					return []engine.PipelineStep{{Transformer: &startedTransformer{
+						Transformer: tr,
+						started:     started,
+					}}}, nil
 				}
 		},
 	)

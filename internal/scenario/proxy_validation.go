@@ -147,7 +147,7 @@ func validateProxyDirection(
 		components = append(components, component)
 	}
 
-	cfg.Transforms, err = validateTransformers(
+	cfg.Transforms, err = validateTransformerSteps(
 		components,
 	)
 	if err != nil {

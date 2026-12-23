@@ -159,19 +159,17 @@ func TestProxyDoesNotFlushOnShutdown(t *testing.T) {
 		t,
 		ctx,
 		func(o *Options) {
-			o.DownstreamToUpstream.TransformerFactory =
-				func(seed int64) ([]engine.Transformer, error) {
+			o.DownstreamToUpstream.PipelineStepFactory =
+				func(seed int64) ([]engine.PipelineStep, error) {
 					tr, err := reorder.New(5, seed)
 					if err != nil {
 						return nil, err
 					}
 
-					return []engine.Transformer{
-						&observedTransformer{
-							Transformer: tr,
-							processed:   processed,
-						},
-					}, nil
+					return []engine.PipelineStep{{Transformer: &observedTransformer{
+						Transformer: tr,
+						processed:   processed,
+					}}}, nil
 				}
 		},
 	)

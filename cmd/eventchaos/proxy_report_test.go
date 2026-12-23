@@ -19,14 +19,21 @@ type testCloseStatus int
 
 func (s testCloseStatus) CloseCode() int { return int(s) }
 
+// MATCH-METRICS-11
 func TestPrintProxyReport(t *testing.T) {
 	result := runner.Result{
 		Mode: runner.ModeProxy, ScenarioName: "proxy-test", Seed: 42,
 		ProxyStats: &proxy.Stats{
 			Duration: 5 * time.Second, SessionStarted: true, SessionDuration: 3 * time.Second,
 			DownstreamToUpstream: proxy.DirectionStats{
-				Seed:                11,
-				Stats:               engine.Stats{InputEvents: 4, PublishedEvents: 4, Duration: time.Second},
+				Seed: 11,
+				Stats: engine.Stats{
+					InputEvents: 4, PublishedEvents: 4, Duration: time.Second,
+					Transformers: []engine.TransformerStats{{
+						Name: "drop", InputEvents: 1, OutputEvents: 1,
+						Conditional: true, MatchedEvents: 1, SkippedEvents: 3,
+					}},
+				},
 				DiscardedReadEvents: 1, DiscardedReadBytes: 16,
 			},
 			UpstreamToDownstream: proxy.DirectionStats{
@@ -68,6 +75,7 @@ Published: 4
 Duration: 1s
 Discarded read events: 1
 Discarded read bytes: 16
+[0] drop: input=1, output=1, added=0, removed=0, buffered=0, reordered=0, delayed=0, apply_errors=0, flush_errors=0, conditional=true, matched=1, skipped=3
 
 Upstream -> Downstream:
 Seed: 22
@@ -76,7 +84,7 @@ Published: 6
 Duration: 2s
 Discarded read events: 2
 Discarded read bytes: 64
-[0] duplicate: input=3, output=6, added=3, removed=0, buffered=0, reordered=0, delayed=0, apply_errors=0, flush_errors=0
+[0] duplicate: input=3, output=6, added=3, removed=0, buffered=0, reordered=0, delayed=0, apply_errors=0, flush_errors=0, conditional=false, matched=0, skipped=0
 
 Termination:
 Phase: session

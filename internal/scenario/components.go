@@ -3,6 +3,7 @@ package scenario
 import (
 	"time"
 
+	matchconfig "github.com/cucccumba/eventchaos/internal/scenario/matcher"
 	ws "github.com/cucccumba/eventchaos/internal/scenario/websocket"
 )
 
@@ -79,7 +80,7 @@ type ProxyConfig interface {
 }
 
 type ProxyDirectionConfig struct {
-	Transforms []TransformerConfig
+	Transforms []TransformerStepConfig
 }
 
 type WebSocketProxyConfig struct {
@@ -90,3 +91,8 @@ type WebSocketProxyConfig struct {
 }
 
 func (WebSocketProxyConfig) proxyConfig() {}
+
+type TransformerStepConfig struct {
+	Transformer TransformerConfig
+	Matcher     matchconfig.EventMatcherConfig
+}

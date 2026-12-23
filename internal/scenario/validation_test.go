@@ -6,7 +6,88 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	matchconfig "github.com/cucccumba/eventchaos/internal/scenario/matcher"
 )
+
+func TestValidateTransformerStep(t *testing.T) {
+	key := map[string]any{"type": "key", "matcher": map[string]any{"type": "exact", "expected": "orders"}}
+	id := map[string]any{"type": "id", "matcher": map[string]any{"type": "regex", "pattern": "^test"}}
+	nested := map[string]any{"type": "and", "matchers": []any{
+		key, map[string]any{"type": "not", "matcher": id},
+	}}
+	wantKey := matchconfig.KeyMatcherConfig{Matcher: matchconfig.ExactMatcherConfig{Expected: []byte("orders")}}
+	wantID := matchconfig.IDMatcherConfig{Matcher: matchconfig.RegexMatcherConfig{Pattern: "^test"}}
+
+	for _, tt := range []struct {
+		name string
+		when map[string]any
+		want matchconfig.EventMatcherConfig
+	}{
+		{"without when", nil, nil},
+		{"with when", key, wantKey},
+		{"nested", nested, matchconfig.AndMatcherConfig{Matchers: []matchconfig.EventMatcherConfig{
+			wantKey, matchconfig.NotMatcherConfig{Matcher: wantID},
+		}}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			params := map[string]any{"probability": 0.7}
+			if tt.when != nil {
+				params["when"] = tt.when
+			}
+			got, err := validateTransformerStep(ComponentConfig{Type: "drop", Params: params})
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := TransformerStepConfig{Transformer: DropConfig{Probability: 0.7}, Matcher: tt.want}
+			if !reflect.DeepEqual(got, want) {
+				t.Fatalf("got %#v, want %#v", got, want)
+			}
+		})
+	}
+}
+
+func TestValidateTransformerStepsPreservesParams(t *testing.T) {
+	params := func() map[string]any {
+		return map[string]any{
+			"probability": 0.3,
+			"when": map[string]any{
+				"type":    "payload",
+				"matcher": map[string]any{"type": "contains", "expected": "ready"},
+			},
+		}
+	}
+	component := ComponentConfig{Type: "duplicate", Params: params()}
+	if _, err := validateTransformerSteps([]ComponentConfig{component}); err != nil {
+		t.Fatal(err)
+	}
+	if want := params(); !reflect.DeepEqual(component.Params, want) {
+		t.Fatalf("params changed: got %#v, want %#v", component.Params, want)
+	}
+}
+
+func TestValidateTransformerStepsInvalid(t *testing.T) {
+	for _, tt := range []struct {
+		name   string
+		params map[string]any
+		want   string
+	}{
+		{"matcher", map[string]any{"when": map[string]any{"type": "key"}}, "when: matcher is required"},
+		{"when type", map[string]any{"when": "invalid"}, "when"},
+		{"transformer", map[string]any{"probability": 2.0}, "probability must be between"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			steps, err := validateTransformerSteps([]ComponentConfig{
+				{Type: "duplicate"},
+				{Type: "drop", Params: tt.params},
+			})
+			want := "[1] (drop): " + tt.want
+			if steps != nil || err == nil || !strings.Contains(err.Error(), want) {
+				t.Fatalf("got (%v, %v), want nil and error containing %q", steps, err, want)
+			}
+		})
+	}
+}
 
 func validDefinition() *Scenario {
 	return &Scenario{
@@ -52,15 +133,15 @@ func TestValidateDefaults(t *testing.T) {
 		t.Fatalf("unexpected source: %#v", result.Source)
 	}
 
-	expected := []TransformerConfig{
-		DuplicateConfig{Probability: 0.2},
-		DropConfig{Probability: 0.05},
-		ReorderConfig{Window: 5},
-		SyncDelayConfig{
+	expected := []TransformerStepConfig{
+		{Transformer: DuplicateConfig{Probability: 0.2}},
+		{Transformer: DropConfig{Probability: 0.05}},
+		{Transformer: ReorderConfig{Window: 5}},
+		{Transformer: SyncDelayConfig{
 			Probability: 0.5,
 			MinDelay:    100 * time.Millisecond,
 			MaxDelay:    500 * time.Millisecond,
-		},
+		}},
 	}
 
 	if !reflect.DeepEqual(result.Transforms, expected) {
@@ -127,10 +208,10 @@ func TestValidateTransformerOrder(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	expected := []TransformerConfig{
-		DropConfig{Probability: 0.1},
-		DuplicateConfig{Probability: 1},
-		DropConfig{Probability: 0},
+	expected := []TransformerStepConfig{
+		{Transformer: DropConfig{Probability: 0.1}},
+		{Transformer: DuplicateConfig{Probability: 1}},
+		{Transformer: DropConfig{Probability: 0}},
 	}
 
 	if !reflect.DeepEqual(result.Transforms, expected) {
@@ -174,7 +255,7 @@ func TestValidateReorderFlushTimeout(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if got := result.Transforms[0].(ReorderConfig).FlushTimeout; got != tt.want {
+			if got := result.Transforms[0].Transformer.(ReorderConfig).FlushTimeout; got != tt.want {
 				t.Errorf("FlushTimeout = %v, want %v", got, tt.want)
 			}
 		})
@@ -365,11 +446,11 @@ func TestValidateCustomSyncDelay(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []TransformerConfig{SyncDelayConfig{
+	want := []TransformerStepConfig{{Transformer: SyncDelayConfig{
 		Probability: 0.75,
 		MinDelay:    25 * time.Millisecond,
 		MaxDelay:    2 * time.Second,
-	}}
+	}}}
 	if !reflect.DeepEqual(result.Transforms, want) {
 		t.Fatalf("transforms = %#v, want %#v", result.Transforms, want)
 	}

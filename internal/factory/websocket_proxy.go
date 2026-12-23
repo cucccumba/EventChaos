@@ -11,17 +11,17 @@ import (
 	"github.com/cucccumba/eventchaos/internal/scenario"
 )
 
-func buildTransformerFactory(
-	configs []scenario.TransformerConfig,
-) runtimeproxy.TransformerFactory {
+func buildPipelineStepFactory(
+	configs []scenario.TransformerStepConfig,
+) runtimeproxy.PipelineStepFactory {
 	if len(configs) == 0 {
 		return nil
 	}
 
 	configs = slices.Clone(configs)
 
-	return func(seed int64) ([]engine.Transformer, error) {
-		return BuildTransformers(
+	return func(seed int64) ([]engine.PipelineStep, error) {
+		return BuildPipelineSteps(
 			configs,
 			seed,
 		)
@@ -93,13 +93,13 @@ func buildWebSocketProxyOptions(
 	options.Downstream.Subprotocols = slices.Clone(cfg.Downstream.Subprotocols)
 	options.Downstream.TLSConfig = downstreamTLS
 
-	options.DownstreamToUpstream.TransformerFactory =
-		buildTransformerFactory(
+	options.DownstreamToUpstream.PipelineStepFactory =
+		buildPipelineStepFactory(
 			cfg.DownstreamToUpstream.Transforms,
 		)
 
-	options.UpstreamToDownstream.TransformerFactory =
-		buildTransformerFactory(
+	options.UpstreamToDownstream.PipelineStepFactory =
+		buildPipelineStepFactory(
 			cfg.UpstreamToDownstream.Transforms,
 		)
 

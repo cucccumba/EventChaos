@@ -64,7 +64,8 @@ func printTransformerStats(
 			"[%d] %s: input=%d, output=%d, "+
 				"added=%d, removed=%d, "+
 				"buffered=%d, reordered=%d, delayed=%d, "+
-				"apply_errors=%d, flush_errors=%d\n",
+				"apply_errors=%d, flush_errors=%d, "+
+				"conditional=%t, matched=%d, skipped=%d\n",
 			index,
 			transformer.Name,
 			transformer.InputEvents,
@@ -76,6 +77,9 @@ func printTransformerStats(
 			transformer.DelayedEvents,
 			transformer.ApplyErrors,
 			transformer.FlushErrors,
+			transformer.Conditional,
+			transformer.MatchedEvents,
+			transformer.SkippedEvents,
 		)
 		if err != nil {
 			return err

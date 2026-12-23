@@ -15,6 +15,7 @@ import (
 
 	ws "github.com/coder/websocket"
 
+	"github.com/cucccumba/eventchaos/internal/matcher"
 	transport "github.com/cucccumba/eventchaos/internal/transport/websocket"
 )
 
@@ -417,9 +418,7 @@ func TestSourceInitializationPreservesPendingEvents(t *testing.T) {
 						Type:    ws.MessageText,
 						Payload: []byte("subscribe"),
 					},
-					Matcher: transport.ExactMatcher{
-						Expected: []byte("ack"),
-					},
+					SuccessMatcher:  transport.PayloadMatcherAdapter{Matcher: matcher.ExactMatcher{Expected: []byte("ack")}},
 					ResponseTimeout: time.Second,
 				},
 			},
@@ -462,7 +461,7 @@ func TestInitialMessageValidate(t *testing.T) {
 		payload string
 		valid   bool
 	}{
-		{"UTF-8 text", ws.MessageText, "héllo", true},
+		{"UTF-8 text", ws.MessageText, "hÃ©llo", true},
 		{"invalid UTF-8 text", ws.MessageText, "\xff", false},
 		{"arbitrary binary", ws.MessageBinary, "\xff", true},
 		{"unsupported type", 0, "hello", false},
@@ -485,30 +484,42 @@ func checkMatch(t *testing.T, matcher transport.ResponseMatcher, kind ws.Message
 }
 
 func TestExactMatcher(t *testing.T) {
-	m := transport.ExactMatcher{Expected: []byte("ack")}
+	m := transport.PayloadMatcherAdapter{Matcher: matcher.ExactMatcher{Expected: []byte("ack")}}
 	checkMatch(t, m, ws.MessageText, "ack", true)
 	checkMatch(t, m, ws.MessageBinary, "ack", true)
 	checkMatch(t, m, ws.MessageText, "acknowledged", false)
 }
 
 func TestContainsMatcher(t *testing.T) {
-	m := transport.ContainsMatcher{Expected: []byte("ack")}
+	m := transport.PayloadMatcherAdapter{Matcher: matcher.ContainsMatcher{Expected: []byte("ack")}}
 	checkMatch(t, m, ws.MessageBinary, "server acknowledged", true)
 	checkMatch(t, m, ws.MessageText, "server ready", false)
 }
 
 func TestRegexMatcher(t *testing.T) {
-	m := transport.RegexMatcher{Pattern: regexp.MustCompile("^ack-[0-9]+$")}
+	m := transport.PayloadMatcherAdapter{Matcher: matcher.RegexMatcher{Pattern: regexp.MustCompile("^ack-[0-9]+$")}, TextOnly: true}
 	checkMatch(t, m, ws.MessageText, "ack-123", true)
 	checkMatch(t, m, ws.MessageText, "ack-x", false)
 	checkMatch(t, m, ws.MessageBinary, "ack-123", false)
 }
 
+func jsonResponseMatcher(t *testing.T, conditions ...matcher.JSONCondition) transport.ResponseMatcher {
+	t.Helper()
+	m, err := matcher.NewJSONMatcher(conditions)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return transport.PayloadMatcherAdapter{
+		Matcher:  m,
+		TextOnly: true,
+	}
+}
+
 func TestJSONMatcher(t *testing.T) {
-	m := transport.JSONMatcher{MatchConditions: []transport.JSONCondition{
-		{Path: "sub.id", Expected: []byte("42")},
-		{Path: "ready", Expected: []byte("true")},
-	}}
+	m := jsonResponseMatcher(t,
+		matcher.JSONCondition{Path: "sub.id", Expected: []byte("42")},
+		matcher.JSONCondition{Path: "ready", Expected: []byte("true")},
+	)
 	const ack = `{"sub":{"id":42},"ready":true}`
 	checkMatch(t, m, ws.MessageText, ack, true)
 	checkMatch(t, m, ws.MessageBinary, ack, false)
@@ -518,14 +529,29 @@ func TestJSONMatcher(t *testing.T) {
 	checkMatch(t, m, ws.MessageText, "invalid JSON", false)
 }
 
-func TestJSONMatcherRejection(t *testing.T) {
-	m := transport.JSONMatcher{
-		MatchConditions:  []transport.JSONCondition{{Path: "type", Expected: []byte(`"reply"`)}},
-		RejectConditions: []transport.JSONCondition{{Path: "status", Expected: []byte(`"denied"`)}},
-	}
-	checkMatch(t, m, ws.MessageText, `{"type":"reply","status":"ok"}`, true)
-	if matched, err := m.Match(ws.MessageText, []byte(`{"type":"reply","status":"denied"}`)); matched || err == nil {
-		t.Fatalf("rejected reply: matched = %t, error = %v", matched, err)
+func TestInitializationJSONResponse(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		reply   string
+		wantErr error
+	}{
+		{"success", `{"type":"reply","status":"ok"}`, nil},
+		{"rejection", `{"status":"denied"}`, transport.ErrInitializationRejected},
+		{"rejection takes precedence", `{"type":"reply","status":"denied"}`, transport.ErrInitializationRejected},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx, conn, peer := testConnections(t)
+			opts := initializationOptions()
+			opts.Steps[0].SuccessMatcher = jsonResponseMatcher(t, matcher.JSONCondition{Path: "type", Expected: []byte(`"reply"`)})
+			opts.Steps[0].RejectMatcher = jsonResponseMatcher(t, matcher.JSONCondition{Path: "status", Expected: []byte(`"denied"`)})
+			if err := peer.Write(ctx, ws.MessageText, []byte(tc.reply)); err != nil {
+				t.Fatal(err)
+			}
+			_, err := transport.Initialize(ctx, conn, opts)
+			if !errors.Is(err, tc.wantErr) {
+				t.Fatalf("Initialize() error = %v, want %v", err, tc.wantErr)
+			}
+		})
 	}
 }
 
@@ -533,7 +559,7 @@ func initializationOptions() transport.InitializationOptions {
 	return transport.InitializationOptions{
 		Steps: []transport.InitializationStep{{
 			Message:         transport.InitialMessage{Type: ws.MessageText, Payload: []byte("subscribe")},
-			Matcher:         transport.ExactMatcher{Expected: []byte("ack")},
+			SuccessMatcher:  transport.PayloadMatcherAdapter{Matcher: matcher.ExactMatcher{Expected: []byte("ack")}},
 			ResponseTimeout: time.Second,
 		}},
 		MaxPendingEvents: 2, MaxPendingBytes: 32,
@@ -549,9 +575,22 @@ func TestInitializationValidation(t *testing.T) {
 		{"timeout", func(o *transport.InitializationOptions) { o.Steps[0].ResponseTimeout = 0 }},
 		{"event limit", func(o *transport.InitializationOptions) { o.MaxPendingEvents = 0 }},
 		{"byte limit", func(o *transport.InitializationOptions) { o.MaxPendingBytes = -1 }},
-		{"empty substring", func(o *transport.InitializationOptions) { o.Steps[0].Matcher = transport.ContainsMatcher{} }},
-		{"nil regex", func(o *transport.InitializationOptions) { o.Steps[0].Matcher = transport.RegexMatcher{} }},
-		{"missing JSON conditions", func(o *transport.InitializationOptions) { o.Steps[0].Matcher = transport.JSONMatcher{} }},
+		{"empty substring", func(o *transport.InitializationOptions) {
+			o.Steps[0].SuccessMatcher = transport.PayloadMatcherAdapter{Matcher: matcher.ContainsMatcher{}}
+		}},
+		{"nil regex", func(o *transport.InitializationOptions) {
+			o.Steps[0].SuccessMatcher = transport.PayloadMatcherAdapter{Matcher: matcher.RegexMatcher{}, TextOnly: true}
+		}},
+		{"missing JSON conditions", func(o *transport.InitializationOptions) {
+			o.Steps[0].SuccessMatcher = transport.PayloadMatcherAdapter{Matcher: matcher.JSONMatcher{}}
+		}},
+		{"invalid reject matcher", func(o *transport.InitializationOptions) {
+			o.Steps[0].RejectMatcher = transport.PayloadMatcherAdapter{Matcher: matcher.JSONMatcher{}}
+		}},
+		{"reject without success", func(o *transport.InitializationOptions) {
+			o.Steps[0].RejectMatcher = o.Steps[0].SuccessMatcher
+			o.Steps[0].SuccessMatcher = nil
+		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			opts := initializationOptions()

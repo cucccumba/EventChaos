@@ -11,27 +11,28 @@ import (
 	"github.com/cucccumba/eventchaos/internal/engine"
 	"github.com/cucccumba/eventchaos/internal/event"
 	"github.com/cucccumba/eventchaos/internal/scenario"
+	matchconfig "github.com/cucccumba/eventchaos/internal/scenario/matcher"
 )
 
-func TestBuildTransformers(t *testing.T) {
-	configs := []scenario.TransformerConfig{
-		scenario.DuplicateConfig{
+func TestBuildPipelineSteps(t *testing.T) {
+	configs := []scenario.TransformerStepConfig{
+		{Transformer: scenario.DuplicateConfig{
 			Probability: 0.2,
-		},
-		scenario.DropConfig{
+		}},
+		{Transformer: scenario.DropConfig{
 			Probability: 0.05,
-		},
-		scenario.ReorderConfig{
+		}},
+		{Transformer: scenario.ReorderConfig{
 			Window: 5,
-		},
-		scenario.SyncDelayConfig{
+		}},
+		{Transformer: scenario.SyncDelayConfig{
 			Probability: 0.5,
 			MinDelay:    100 * time.Millisecond,
 			MaxDelay:    500 * time.Millisecond,
-		},
+		}},
 	}
 
-	transformers, err := BuildTransformers(configs, 42)
+	steps, err := BuildPipelineSteps(configs, 42)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -43,51 +44,43 @@ func TestBuildTransformers(t *testing.T) {
 		"sync-delay",
 	}
 
-	if len(transformers) != len(expected) {
+	if len(steps) != len(expected) {
 		t.Fatalf(
-			"expected %d transformers, got %d",
+			"expected %d steps, got %d",
 			len(expected),
-			len(transformers),
+			len(steps),
 		)
 	}
 
-	for i, transformer := range transformers {
-		if transformer.Name() != expected[i] {
+	for i, step := range steps {
+		if step.Matcher != nil {
+			t.Fatalf("step %d: unexpected matcher %T", i, step.Matcher)
+		}
+		if step.Transformer.Name() != expected[i] {
 			t.Fatalf(
 				"transformer %d: expected %s, got %s",
 				i,
 				expected[i],
-				transformer.Name(),
+				step.Transformer.Name(),
 			)
 		}
 	}
 }
 
-func TestBuildEmptyTransformers(t *testing.T) {
-	transformers, err := BuildTransformers(nil, 42)
+func TestBuildRepeatedPipelineSteps(t *testing.T) {
+	configs := []scenario.TransformerStepConfig{
+		{Transformer: scenario.DuplicateConfig{Probability: 1}},
+		{Transformer: scenario.DropConfig{Probability: 0}},
+		{Transformer: scenario.DuplicateConfig{Probability: 0}},
+	}
+
+	steps, err := BuildPipelineSteps(configs, 42)
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	if len(transformers) != 0 {
-		t.Fatal("expected empty transformers")
-	}
-}
-
-func TestBuildRepeatedTransformers(t *testing.T) {
-	configs := []scenario.TransformerConfig{
-		scenario.DuplicateConfig{Probability: 1},
-		scenario.DropConfig{Probability: 0},
-		scenario.DuplicateConfig{Probability: 0},
-	}
-
-	transformers, err := BuildTransformers(configs, 42)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	if len(transformers) != 3 {
-		t.Fatal("expected three transformers")
+	if len(steps) != 3 {
+		t.Fatal("expected three steps")
 	}
 
 	expected := []string{
@@ -96,8 +89,8 @@ func TestBuildRepeatedTransformers(t *testing.T) {
 		"duplicate",
 	}
 
-	for i, transformer := range transformers {
-		if transformer.Name() != expected[i] {
+	for i, step := range steps {
+		if step.Transformer.Name() != expected[i] {
 			t.Fatalf(
 				"unexpected transformer at index %d",
 				i,
@@ -105,13 +98,13 @@ func TestBuildRepeatedTransformers(t *testing.T) {
 		}
 	}
 
-	if transformers[0] == transformers[2] {
+	if steps[0].Transformer == steps[2].Transformer {
 		t.Fatal("expected independent instances")
 	}
 
 	ctx := context.Background()
 
-	first, err := transformers[0].Apply(
+	first, err := steps[0].Transformer.Apply(
 		ctx,
 		event.Event{},
 	)
@@ -119,7 +112,7 @@ func TestBuildRepeatedTransformers(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	second, err := transformers[2].Apply(
+	second, err := steps[2].Transformer.Apply(
 		ctx,
 		event.Event{},
 	)
@@ -132,18 +125,18 @@ func TestBuildRepeatedTransformers(t *testing.T) {
 	}
 }
 
-func TestBuildTransformersIndependentState(t *testing.T) {
-	configs := []scenario.TransformerConfig{
-		scenario.DuplicateConfig{Probability: 1},
-		scenario.DuplicateConfig{Probability: 1},
+func TestBuildPipelineStepsIndependentState(t *testing.T) {
+	configs := []scenario.TransformerStepConfig{
+		{Transformer: scenario.DuplicateConfig{Probability: 1}},
+		{Transformer: scenario.DuplicateConfig{Probability: 1}},
 	}
 
-	transformers, err := BuildTransformers(configs, 42)
+	steps, err := BuildPipelineSteps(configs, 42)
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	_, err = transformers[0].Apply(
+	_, err = steps[0].Transformer.Apply(
 		context.Background(),
 		event.Event{},
 	)
@@ -151,16 +144,16 @@ func TestBuildTransformersIndependentState(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if transformers[0].Metrics().AddedEvents != 1 {
+	if steps[0].Transformer.Metrics().AddedEvents != 1 {
 		t.Fatal("expected one added event")
 	}
 
-	if transformers[1].Metrics().AddedEvents != 0 {
-		t.Fatal("transformers share internal state")
+	if steps[1].Transformer.Metrics().AddedEvents != 0 {
+		t.Fatal("steps share internal state")
 	}
 }
 
-func TestBuildTransformersInvalidConfig(t *testing.T) {
+func TestBuildPipelineStepsInvalidConfig(t *testing.T) {
 	tests := []struct {
 		name   string
 		config scenario.TransformerConfig
@@ -199,12 +192,12 @@ func TestBuildTransformersInvalidConfig(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			configs := []scenario.TransformerConfig{
-				scenario.DropConfig{Probability: 0},
-				tt.config,
+			configs := []scenario.TransformerStepConfig{
+				{Transformer: scenario.DropConfig{Probability: 0}},
+				{Transformer: tt.config},
 			}
 
-			transformers, err := BuildTransformers(
+			steps, err := BuildPipelineSteps(
 				configs,
 				42,
 			)
@@ -213,8 +206,8 @@ func TestBuildTransformersInvalidConfig(t *testing.T) {
 				t.Fatal("expected error")
 			}
 
-			if transformers != nil {
-				t.Fatal("expected nil transformers")
+			if steps != nil {
+				t.Fatal("expected nil steps")
 			}
 
 			if !strings.Contains(
@@ -229,17 +222,25 @@ func TestBuildTransformersInvalidConfig(t *testing.T) {
 
 func runPipeline(
 	t *testing.T,
-	configs []scenario.TransformerConfig,
+	configs []scenario.TransformerStepConfig,
 	seed int64,
 ) []string {
 	t.Helper()
 
-	transformers, err := BuildTransformers(configs, seed)
+	steps, err := BuildPipelineSteps(configs, seed)
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	pipeline := engine.NewPipeline(transformers...)
+	pipeline, err := engine.NewPipelineWithSteps(steps...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return collectPipelineIDs(t, pipeline)
+}
+
+func collectPipelineIDs(t *testing.T, pipeline *engine.Pipeline) []string {
+	t.Helper()
 	ctx := context.Background()
 
 	var result []string
@@ -266,12 +267,97 @@ func runPipeline(
 	return result
 }
 
-func TestBuildTransformersDeterministic(t *testing.T) {
-	configs := []scenario.TransformerConfig{
-		scenario.DuplicateConfig{Probability: 0.4},
-		scenario.DropConfig{Probability: 0.1},
-		scenario.ReorderConfig{Window: 5},
-		scenario.DuplicateConfig{Probability: 0.2},
+func TestBuildPipelineStepsEmpty(t *testing.T) {
+	steps, err := BuildPipelineSteps(nil, 42)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(steps) != 0 {
+		t.Fatalf("expected no steps, got %d", len(steps))
+	}
+	pipeline, err := engine.NewPipelineWithSteps(steps...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := collectPipelineIDs(t, pipeline)
+	if len(got) != 128 {
+		t.Fatalf("expected 128 events, got %d", len(got))
+	}
+	for i, id := range got {
+		if id != strconv.Itoa(i) {
+			t.Fatalf("event %d: got ID %q", i, id)
+		}
+	}
+}
+
+func TestBuildPipelineStepsConditional(t *testing.T) {
+	steps, err := BuildPipelineSteps([]scenario.TransformerStepConfig{
+		{
+			Transformer: scenario.DuplicateConfig{Probability: 1},
+			Matcher: matchconfig.KeyMatcherConfig{
+				Matcher: matchconfig.ExactMatcherConfig{Expected: []byte("orders")},
+			},
+		},
+		{
+			Transformer: scenario.DropConfig{Probability: 1},
+			Matcher: matchconfig.IDMatcherConfig{
+				Matcher: matchconfig.RegexMatcherConfig{Pattern: "^test-"},
+			},
+		},
+	}, 42)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pipeline, err := engine.NewPipelineWithSteps(steps...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	emit := func(ev event.Event) error {
+		got = append(got, ev.ID)
+		return nil
+	}
+	ctx := context.Background()
+	for _, ev := range []event.Event{
+		{ID: "one", Key: []byte("orders")},
+		{ID: "test-two"},
+		{ID: "test-three", Key: []byte("orders")},
+		{ID: "four"},
+	} {
+		if err := pipeline.Process(ctx, ev, emit); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := pipeline.Flush(ctx, emit); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"one", "one", "four"}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("got %v, want %v", got, want)
+	}
+}
+
+func TestBuildPipelineStepsInvalidMatcher(t *testing.T) {
+	steps, err := BuildPipelineSteps([]scenario.TransformerStepConfig{
+		{Transformer: scenario.DuplicateConfig{Probability: 1}},
+		{
+			Transformer: scenario.DropConfig{Probability: 1},
+			Matcher: matchconfig.IDMatcherConfig{
+				Matcher: matchconfig.RegexMatcherConfig{Pattern: "["},
+			},
+		},
+	}, 42)
+	if steps != nil || err == nil || !strings.Contains(err.Error(), "build transformer 1 matcher") {
+		t.Fatalf("got (%v, %v), want nil and matcher error for step 1", steps, err)
+	}
+}
+
+func TestBuildPipelineStepsDeterministic(t *testing.T) {
+	configs := []scenario.TransformerStepConfig{
+		{Transformer: scenario.DuplicateConfig{Probability: 0.4}},
+		{Transformer: scenario.DropConfig{Probability: 0.1}},
+		{Transformer: scenario.ReorderConfig{Window: 5}},
+		{Transformer: scenario.DuplicateConfig{Probability: 0.2}},
 	}
 
 	first := runPipeline(t, configs, 42)
@@ -286,11 +372,11 @@ func TestBuildTransformersDeterministic(t *testing.T) {
 	}
 }
 
-func TestBuildTransformersDifferentSeeds(t *testing.T) {
-	configs := []scenario.TransformerConfig{
-		scenario.DuplicateConfig{Probability: 0.5},
-		scenario.DropConfig{Probability: 0.2},
-		scenario.ReorderConfig{Window: 5},
+func TestBuildPipelineStepsDifferentSeeds(t *testing.T) {
+	configs := []scenario.TransformerStepConfig{
+		{Transformer: scenario.DuplicateConfig{Probability: 0.5}},
+		{Transformer: scenario.DropConfig{Probability: 0.2}},
+		{Transformer: scenario.ReorderConfig{Window: 5}},
 	}
 
 	first := runPipeline(t, configs, 42)
@@ -301,13 +387,13 @@ func TestBuildTransformersDifferentSeeds(t *testing.T) {
 	}
 }
 
-func TestBuildTransformersIndependentSeeds(t *testing.T) {
-	configs := []scenario.TransformerConfig{
-		scenario.DuplicateConfig{Probability: 0.5},
-		scenario.DuplicateConfig{Probability: 0.5},
+func TestBuildPipelineStepsIndependentSeeds(t *testing.T) {
+	configs := []scenario.TransformerStepConfig{
+		{Transformer: scenario.DuplicateConfig{Probability: 0.5}},
+		{Transformer: scenario.DuplicateConfig{Probability: 0.5}},
 	}
 
-	transformers, err := BuildTransformers(configs, 42)
+	steps, err := BuildPipelineSteps(configs, 42)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -319,12 +405,12 @@ func TestBuildTransformersIndependentSeeds(t *testing.T) {
 	for i := range first {
 		e := event.Event{}
 
-		a, err := transformers[0].Apply(ctx, e)
+		a, err := steps[0].Transformer.Apply(ctx, e)
 		if err != nil {
 			t.Fatal(err)
 		}
 
-		b, err := transformers[1].Apply(ctx, e)
+		b, err := steps[1].Transformer.Apply(ctx, e)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -334,6 +420,6 @@ func TestBuildTransformersIndependentSeeds(t *testing.T) {
 	}
 
 	if first == second {
-		t.Fatal("transformers produce identical sequences")
+		t.Fatal("steps produce identical sequences")
 	}
 }

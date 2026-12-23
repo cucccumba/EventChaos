@@ -1,30 +1,34 @@
 package factory
 
 import (
+	"reflect"
 	"testing"
 
+	"github.com/cucccumba/eventchaos/internal/engine"
+	"github.com/cucccumba/eventchaos/internal/event"
 	"github.com/cucccumba/eventchaos/internal/scenario"
+	matchconfig "github.com/cucccumba/eventchaos/internal/scenario/matcher"
 )
 
-func TestEmptyTransformerFactory(t *testing.T) {
-	factory := buildTransformerFactory(nil)
+func TestEmptyPipelineStepFactory(t *testing.T) {
+	factory := buildPipelineStepFactory(nil)
 
 	if factory != nil {
 		t.Fatal("empty pipeline must use passthrough")
 	}
 }
 
-func TestTransformerFactoryCreatesFreshInstances(
+func TestPipelineStepFactoryCreatesFreshInstances(
 	t *testing.T,
 ) {
-	factory := buildTransformerFactory(
-		[]scenario.TransformerConfig{
-			scenario.DuplicateConfig{
+	factory := buildPipelineStepFactory(
+		[]scenario.TransformerStepConfig{
+			{Transformer: scenario.DuplicateConfig{
 				Probability: 0.5,
-			},
-			scenario.ReorderConfig{
+			}},
+			{Transformer: scenario.ReorderConfig{
 				Window: 4,
-			},
+			}},
 		},
 	)
 
@@ -43,7 +47,7 @@ func TestTransformerFactoryCreatesFreshInstances(
 	}
 
 	for i := range first {
-		if first[i] == second[i] {
+		if first[i].Transformer == second[i].Transformer {
 			t.Fatalf(
 				"transformer %d instance is shared",
 				i,
@@ -52,31 +56,62 @@ func TestTransformerFactoryCreatesFreshInstances(
 	}
 }
 
-func TestTransformerFactoryCopiesConfigs(
+func TestPipelineStepFactoryCopiesConfigs(
 	t *testing.T,
 ) {
-	configs := []scenario.TransformerConfig{
-		scenario.DuplicateConfig{
-			Probability: 0.5,
+	configs := []scenario.TransformerStepConfig{
+		{
+			Transformer: scenario.DuplicateConfig{Probability: 0.5},
+			Matcher: matchconfig.IDMatcherConfig{
+				Matcher: matchconfig.ExactMatcherConfig{Expected: []byte("keep")},
+			},
 		},
 	}
 
-	factory := buildTransformerFactory(configs)
+	factory := buildPipelineStepFactory(configs)
 
-	configs[0] = scenario.DropConfig{
-		Probability: 0.1,
+	configs[0] = scenario.TransformerStepConfig{
+		Transformer: scenario.DropConfig{Probability: 0.1},
 	}
 
-	transformers, err := factory(42)
+	steps, err := factory(42)
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	if len(transformers) != 1 {
+	if len(steps) != 1 {
 		t.Fatal("unexpected transformer count")
 	}
 
-	if transformers[0].Name() != "duplicate" {
+	if steps[0].Transformer.Name() != "duplicate" {
 		t.Fatal("factory configuration was modified")
+	}
+	m := steps[0].Matcher
+	if m == nil || !m.Match(event.Event{ID: "keep"}) || m.Match(event.Event{ID: "other"}) {
+		t.Fatal("factory did not preserve the original matcher")
+	}
+}
+
+func TestPipelineStepFactoryForwardsSeed(t *testing.T) {
+	configs := []scenario.TransformerStepConfig{
+		{Transformer: scenario.DuplicateConfig{Probability: 0.4}},
+		{Transformer: scenario.DropConfig{Probability: 0.2}},
+		{Transformer: scenario.ReorderConfig{Window: 5}},
+	}
+	factory := buildPipelineStepFactory(configs)
+	for _, seed := range []int64{71, 72} {
+		steps, err := factory(seed)
+		if err != nil {
+			t.Fatal(err)
+		}
+		pipeline, err := engine.NewPipelineWithSteps(steps...)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := collectPipelineIDs(t, pipeline)
+		want := runPipeline(t, configs, seed)
+		if !reflect.DeepEqual(got, want) {
+			t.Fatalf("factory output differs from BuildPipelineSteps for seed %d", seed)
+		}
 	}
 }

@@ -5,6 +5,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/cucccumba/eventchaos/internal/scenario/matcher"
 )
 
 func TestInitializationDefaults(t *testing.T) {
@@ -38,12 +40,12 @@ func TestInitializationOrderedSteps(t *testing.T) {
 			{Message: MessageConfig{Type: MessageText, Payload: []byte("hello")}},
 			{
 				Message:         MessageConfig{Type: MessageText, Payload: []byte("login")},
-				Response:        ExactMatcherConfig{Expected: []byte("ok")},
+				Response:        &ResponseMatcherConfig{matcher.ExactMatcherConfig{Expected: []byte("ok")}, nil},
 				ResponseTimeout: 5 * time.Second,
 			},
 			{
 				Message:         MessageConfig{Type: MessageText, Payload: []byte("subscribe")},
-				Response:        ExactMatcherConfig{Expected: []byte("ok")},
+				Response:        &ResponseMatcherConfig{matcher.ExactMatcherConfig{Expected: []byte("ok")}, nil},
 				ResponseTimeout: 250 * time.Millisecond,
 			},
 		},

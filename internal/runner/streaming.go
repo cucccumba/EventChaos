@@ -32,9 +32,16 @@ func executeStreaming(
 		return result, err
 	}
 
-	transformers, err := factory.BuildTransformers(
+	steps, err := factory.BuildPipelineSteps(
 		cfg.Transforms,
 		cfg.Seed,
+	)
+	if err != nil {
+		return result, err
+	}
+
+	pipeline, err := engine.NewPipelineWithSteps(
+		steps...,
 	)
 	if err != nil {
 		return result, err
@@ -101,10 +108,6 @@ func executeStreaming(
 			closeSource(),
 		)
 	}()
-
-	pipeline := engine.NewPipeline(
-		transformers...,
-	)
 
 	executor := engine.New(
 		source,

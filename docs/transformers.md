@@ -13,6 +13,17 @@ Each transformer receives an event and may return zero, one, or multiple events.
 | Reorder | Shuffles events within bounded windows | Yes |
 | Sync Delay | Introduces synchronous delivery delays | No |
 
+## Conditional transforms
+
+Add `when` to a transform to select which events reach its `Apply` method.
+Omit `when` to process every event. An event that fails the condition passes
+unchanged to the next step. Each step checks its own condition, including
+for copies produced by earlier steps. A reorder window only buffers matching
+events. Flushing the window does not evaluate its own condition again.
+
+The [streaming example](../examples/scenarios/conditional-duplicate.yaml)
+duplicates every order creation event.
+
 ## Duplicate
 
 The Duplicate transformer probabilistically creates an additional copy of each input event.

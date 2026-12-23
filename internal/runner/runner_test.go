@@ -8,12 +8,14 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"testing/synctest"
 	"time"
 
 	"github.com/cucccumba/eventchaos/internal/engine"
+	"github.com/cucccumba/eventchaos/internal/metrics"
 	"github.com/cucccumba/eventchaos/internal/scenario"
 )
 
@@ -201,6 +203,212 @@ sink:
 
 	if len(result.Stats.Transformers) != 2 {
 		t.Fatal("expected two transformers")
+	}
+}
+
+func runStreamingYAML(t *testing.T, input, transforms string) (Result, string, error) {
+	t.Helper()
+	events := writeEvents(t, input)
+	content := fmt.Sprintf(`version: 1
+name: matching
+seed: 42
+source: {type: jsonl, path: %q}
+transforms:
+%s
+sink: {type: stdout}
+`, events, transforms)
+	path := filepath.Join(filepath.Dir(events), "scenario.yaml")
+	if err := os.WriteFile(path, []byte(content), 0600); err != nil {
+		t.Fatal(err)
+	}
+	var output bytes.Buffer
+	result, err := RunFile(t.Context(), path, &output)
+	return result, output.String(), err
+}
+
+func TestRunFileMatching(t *testing.T) {
+	const duplicateNotifications = `  - type: duplicate
+    probability: 1.0
+    when:
+      type: payload
+      matcher:
+        type: json
+        match:
+          - path: $.type
+            expected: notification`
+
+	for _, tc := range []struct {
+		name, input, transforms, output string
+		want                            []engine.TransformerStats
+	}{
+		{
+			name: "MATCH-INTEGRATION-01 conditional duplicate",
+			input: `{"type":"subscribe","id":1}
+{"type":"notification","id":2}
+{"type":"ack","id":3}
+{"type":"notification","id":4}
+`,
+			transforms: duplicateNotifications,
+			output: `{"type":"subscribe","id":1}
+{"type":"notification","id":2}
+{"type":"notification","id":2}
+{"type":"ack","id":3}
+{"type":"notification","id":4}
+{"type":"notification","id":4}
+`,
+			want: []engine.TransformerStats{{
+				Name: "duplicate", Conditional: true, MatchedEvents: 2, SkippedEvents: 2,
+				InputEvents: 2, OutputEvents: 4, TransformerMetrics: metrics.TransformerMetrics{AddedEvents: 2},
+			}},
+		},
+		{
+			name: "MATCH-INTEGRATION-02 logical composition",
+			input: `{"type":"notification","priority":"low"}
+{"type":"notification","priority":"high"}
+{"type":"update","priority":"low"}
+{"type":"update","priority":"high"}
+{"type":"ack","priority":"low"}
+{"type":"heartbeat","priority":"low"}
+`,
+			transforms: `  - type: drop
+    probability: 1.0
+    when:
+      type: and
+      matchers:
+        - type: or
+          matchers:
+            - type: payload
+              matcher: {type: json, match: [{path: $.type, expected: notification}]}
+            - type: payload
+              matcher: {type: json, match: [{path: $.type, expected: update}]}
+        - type: not
+          matcher:
+            type: payload
+            matcher: {type: json, match: [{path: $.priority, expected: high}]}`,
+			output: `{"type":"notification","priority":"high"}
+{"type":"update","priority":"high"}
+{"type":"ack","priority":"low"}
+{"type":"heartbeat","priority":"low"}
+`,
+			want: []engine.TransformerStats{{
+				Name: "drop", Conditional: true, MatchedEvents: 2, SkippedEvents: 4,
+				InputEvents: 2, TransformerMetrics: metrics.TransformerMetrics{RemovedEvents: 2},
+			}},
+		},
+		{
+			name: "MATCH-INTEGRATION-03 multiple conditional transformers",
+			input: `{"type":"notification"}
+{"type":"error"}
+{"type":"ack"}
+`,
+			transforms: `  - type: duplicate
+    probability: 1.0
+    when:
+      type: payload
+      matcher: {type: contains, expected: notification}
+  - type: drop
+    probability: 1.0
+    when:
+      type: payload
+      matcher: {type: contains, expected: error}`,
+			output: `{"type":"notification"}
+{"type":"notification"}
+{"type":"ack"}
+`,
+			want: []engine.TransformerStats{
+				{
+					Name: "duplicate", Conditional: true, MatchedEvents: 1, SkippedEvents: 2,
+					InputEvents: 1, OutputEvents: 2, TransformerMetrics: metrics.TransformerMetrics{AddedEvents: 1},
+				},
+				{
+					Name: "drop", Conditional: true, MatchedEvents: 1, SkippedEvents: 3,
+					InputEvents: 1, TransformerMetrics: metrics.TransformerMetrics{RemovedEvents: 1},
+				},
+			},
+		},
+		{
+			// Captured from 9606d3a before pipeline matching was introduced.
+			name: "MATCH-INTEGRATION-05 backward compatibility",
+			input: `{"id":1}
+{"id":2}
+{"id":3}
+{"id":4}
+{"id":5}
+{"id":6}
+`,
+			transforms: `  - type: duplicate
+    probability: 0.5`,
+			output: `{"id":1}
+{"id":2}
+{"id":3}
+{"id":4}
+{"id":4}
+{"id":5}
+{"id":6}
+`,
+			want: []engine.TransformerStats{{
+				Name: "duplicate", InputEvents: 6, OutputEvents: 7,
+				TransformerMetrics: metrics.TransformerMetrics{AddedEvents: 1},
+			}},
+		},
+		{
+			name: "MATCH-INTEGRATION-06 missing JSON path",
+			input: `{"status":"connected"}
+`,
+			transforms: duplicateNotifications,
+			output: `{"status":"connected"}
+`,
+			want: []engine.TransformerStats{{
+				Name: "duplicate", Conditional: true, SkippedEvents: 1,
+			}},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			result, output, err := runStreamingYAML(t, tc.input, tc.transforms)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if output != tc.output {
+				t.Errorf("output %q, want %q", output, tc.output)
+			}
+			stats := result.Stats
+			inputs := uint64(strings.Count(tc.input, "\n"))
+			published := uint64(strings.Count(tc.output, "\n"))
+			if result.Seed != 42 || stats.InputEvents != inputs || stats.PublishedEvents != published {
+				t.Errorf("seed/input/published = %d/%d/%d, want 42/%d/%d",
+					result.Seed, stats.InputEvents, stats.PublishedEvents, inputs, published)
+			}
+			if !slices.Equal(stats.Transformers, tc.want) {
+				t.Errorf("transformers %+v, want %+v", stats.Transformers, tc.want)
+			}
+		})
+	}
+}
+
+// MATCH-INTEGRATION-04
+func TestRunFileInvalidWhen(t *testing.T) {
+	for _, tc := range []struct{ name, when, want string }{
+		{"null", "null", "when must be a mapping"},
+		{"empty", "{}", "unsupported event matcher type"},
+		{"unknown type", "{type: unknown}", "unsupported event matcher type"},
+		{"invalid regex", `{type: payload, matcher: {type: regex, pattern: '['}}`, "invalid regex pattern"},
+		{"invalid JSONPath", `{type: payload, matcher: {type: json, match: [{path: '$.events[', expected: true}]}}`, "invalid JSON condition path"},
+		{"empty and", "{type: and, matchers: []}", "matchers must not be empty"},
+		{"missing not child", "{type: not}", "matcher is required"},
+		{"unknown parameter", "{type: payload, matcher: {type: exact, expected: ok, extra: true}}", "unknown parameters: extra"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			result, output, err := runStreamingYAML(t, "{\"id\":1}\n", `  - type: duplicate
+    probability: 1
+    when: `+tc.when)
+			if err == nil || !strings.Contains(err.Error(), "validate scenario: transforms: [0]") ||
+				!strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("got %v, want validation error containing %q", err, tc.want)
+			}
+			if output != "" || result.Stats.InputEvents != 0 || result.Stats.PublishedEvents != 0 {
+				t.Fatalf("invalid scenario processed events: output %q, stats %+v", output, result.Stats)
+			}
+		})
 	}
 }
 
@@ -454,7 +662,7 @@ func TestExecuteErrors(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cfg.Transforms = []scenario.TransformerConfig{nil}
+	cfg.Transforms = []scenario.TransformerStepConfig{{Transformer: nil}}
 	_, err = Execute(ctx, cfg, io.Discard)
 	if err == nil || !strings.Contains(err.Error(), "build transformer 0") {
 		t.Fatalf("invalid transformer: got %v", err)

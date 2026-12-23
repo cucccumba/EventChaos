@@ -166,14 +166,14 @@ func TestProxyDirectionalDuplicate(t *testing.T) {
 		t,
 		ctx,
 		func(o *Options) {
-			o.UpstreamToDownstream.TransformerFactory =
-				func(seed int64) ([]engine.Transformer, error) {
+			o.UpstreamToDownstream.PipelineStepFactory =
+				func(seed int64) ([]engine.PipelineStep, error) {
 					tr, err := duplicate.New(1, seed)
 					if err != nil {
 						return nil, err
 					}
 
-					return []engine.Transformer{tr}, nil
+					return []engine.PipelineStep{{Transformer: tr}}, nil
 				}
 		},
 	)
@@ -268,19 +268,17 @@ func TestProxyDirectionalDrop(t *testing.T) {
 		t,
 		ctx,
 		func(o *Options) {
-			o.DownstreamToUpstream.TransformerFactory =
-				func(seed int64) ([]engine.Transformer, error) {
+			o.DownstreamToUpstream.PipelineStepFactory =
+				func(seed int64) ([]engine.PipelineStep, error) {
 					tr, err := drop.New(1, seed)
 					if err != nil {
 						return nil, err
 					}
 
-					return []engine.Transformer{
-						&observedTransformer{
-							Transformer: tr,
-							processed:   processed,
-						},
-					}, nil
+					return []engine.PipelineStep{{Transformer: &observedTransformer{
+						Transformer: tr,
+						processed:   processed,
+					}}}, nil
 				}
 		},
 	)
@@ -344,14 +342,14 @@ func TestProxyInputLimitWithDroppedEvents(t *testing.T) {
 		t,
 		ctx,
 		func(o *Options) {
-			o.DownstreamToUpstream.TransformerFactory =
-				func(seed int64) ([]engine.Transformer, error) {
+			o.DownstreamToUpstream.PipelineStepFactory =
+				func(seed int64) ([]engine.PipelineStep, error) {
 					tr, err := drop.New(1, seed)
 					if err != nil {
 						return nil, err
 					}
 
-					return []engine.Transformer{tr}, nil
+					return []engine.PipelineStep{{Transformer: tr}}, nil
 				}
 		},
 		1,
@@ -427,23 +425,23 @@ func TestProxyIndependentReorderBuffers(t *testing.T) {
 
 	factory := func(
 		seed int64,
-	) ([]engine.Transformer, error) {
+	) ([]engine.PipelineStep, error) {
 		tr, err := reorder.New(3, seed)
 		if err != nil {
 			return nil, err
 		}
 
-		return []engine.Transformer{tr}, nil
+		return []engine.PipelineStep{{Transformer: tr}}, nil
 	}
 
 	client, peer, done := newChaosProxy(
 		t,
 		ctx,
 		func(o *Options) {
-			o.DownstreamToUpstream.TransformerFactory =
+			o.DownstreamToUpstream.PipelineStepFactory =
 				factory
 
-			o.UpstreamToDownstream.TransformerFactory =
+			o.UpstreamToDownstream.PipelineStepFactory =
 				factory
 		},
 	)
@@ -549,8 +547,8 @@ func TestProxySyncDelayIsolation(t *testing.T) {
 		t,
 		ctx,
 		func(o *Options) {
-			o.DownstreamToUpstream.TransformerFactory =
-				func(seed int64) ([]engine.Transformer, error) {
+			o.DownstreamToUpstream.PipelineStepFactory =
+				func(seed int64) ([]engine.PipelineStep, error) {
 					tr, err := sync_delay.New(
 						1, delay, delay, seed,
 					)
@@ -558,12 +556,10 @@ func TestProxySyncDelayIsolation(t *testing.T) {
 						return nil, err
 					}
 
-					return []engine.Transformer{
-						&startedTransformer{
-							Transformer: tr,
-							started:     started,
-						},
-					}, nil
+					return []engine.PipelineStep{{Transformer: &startedTransformer{
+						Transformer: tr,
+						started:     started,
+					}}}, nil
 				}
 		},
 	)
@@ -643,8 +639,8 @@ func TestProxyPingDuringTransformation(t *testing.T) {
 		t,
 		ctx,
 		func(o *Options) {
-			o.DownstreamToUpstream.TransformerFactory =
-				func(seed int64) ([]engine.Transformer, error) {
+			o.DownstreamToUpstream.PipelineStepFactory =
+				func(seed int64) ([]engine.PipelineStep, error) {
 					tr, err := sync_delay.New(
 						1,
 						30*time.Second,
@@ -655,12 +651,10 @@ func TestProxyPingDuringTransformation(t *testing.T) {
 						return nil, err
 					}
 
-					return []engine.Transformer{
-						&startedTransformer{
-							Transformer: tr,
-							started:     started,
-						},
-					}, nil
+					return []engine.PipelineStep{{Transformer: &startedTransformer{
+						Transformer: tr,
+						started:     started,
+					}}}, nil
 				}
 		},
 	)
@@ -722,14 +716,14 @@ func runDeterministicDuplicate(
 		func(o *Options) {
 			o.Seed = seed
 
-			o.UpstreamToDownstream.TransformerFactory =
-				func(seed int64) ([]engine.Transformer, error) {
+			o.UpstreamToDownstream.PipelineStepFactory =
+				func(seed int64) ([]engine.PipelineStep, error) {
 					tr, err := duplicate.New(0.5, seed)
 					if err != nil {
 						return nil, err
 					}
 
-					return []engine.Transformer{tr}, nil
+					return []engine.PipelineStep{{Transformer: tr}}, nil
 				}
 		},
 	)
@@ -843,13 +837,11 @@ func TestProxyTransformerFailure(t *testing.T) {
 		t,
 		ctx,
 		func(o *Options) {
-			o.UpstreamToDownstream.TransformerFactory =
-				func(seed int64) ([]engine.Transformer, error) {
-					return []engine.Transformer{
-						&failingTransformer{
-							err: expectedErr,
-						},
-					}, nil
+			o.UpstreamToDownstream.PipelineStepFactory =
+				func(seed int64) ([]engine.PipelineStep, error) {
+					return []engine.PipelineStep{{Transformer: &failingTransformer{
+						err: expectedErr,
+					}}}, nil
 				}
 		},
 	)
@@ -903,13 +895,13 @@ func TestProxyTransformerFailure(t *testing.T) {
 	}
 }
 
-func timedReorderFactory(timeout time.Duration) TransformerFactory {
-	return func(seed int64) ([]engine.Transformer, error) {
+func timedReorderFactory(timeout time.Duration) PipelineStepFactory {
+	return func(seed int64) ([]engine.PipelineStep, error) {
 		tr, err := reorder.NewWithFlushTimeout(3, seed, timeout)
 		if err != nil {
 			return nil, err
 		}
-		return []engine.Transformer{tr}, nil
+		return []engine.PipelineStep{{Transformer: tr}}, nil
 	}
 }
 
@@ -918,8 +910,8 @@ func TestProxyIndependentTimedReorderBuffers(t *testing.T) {
 	defer cancel()
 	const upstreamTimeout = 100 * time.Millisecond
 	client, peer, done := newChaosProxy(t, ctx, func(o *Options) {
-		o.DownstreamToUpstream.TransformerFactory = timedReorderFactory(25 * time.Millisecond)
-		o.UpstreamToDownstream.TransformerFactory = timedReorderFactory(upstreamTimeout)
+		o.DownstreamToUpstream.PipelineStepFactory = timedReorderFactory(25 * time.Millisecond)
+		o.UpstreamToDownstream.PipelineStepFactory = timedReorderFactory(upstreamTimeout)
 	})
 
 	writeMessage(t, ctx, client, ws.MessageText, []byte("A1"))
@@ -950,7 +942,7 @@ func TestProxyTimedReorderFlushWithoutNewEvents(t *testing.T) {
 	)
 	defer cancel()
 
-	factory := func(seed int64) ([]engine.Transformer, error) {
+	factory := func(seed int64) ([]engine.PipelineStep, error) {
 		tr, err := reorder.NewWithFlushTimeout(
 			3,
 			seed,
@@ -960,14 +952,14 @@ func TestProxyTimedReorderFlushWithoutNewEvents(t *testing.T) {
 			return nil, err
 		}
 
-		return []engine.Transformer{tr}, nil
+		return []engine.PipelineStep{{Transformer: tr}}, nil
 	}
 
 	client, peer, done := newChaosProxy(
 		t,
 		ctx,
 		func(o *Options) {
-			o.DownstreamToUpstream.TransformerFactory = factory
+			o.DownstreamToUpstream.PipelineStepFactory = factory
 		},
 	)
 

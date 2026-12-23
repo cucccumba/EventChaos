@@ -1,0 +1,21 @@
+version: 1
+name: conditional-duplicate
+seed: 42
+
+source:
+  type: jsonl
+  path: examples/events.jsonl
+
+transforms:
+  - type: duplicate
+    probability: 1.0
+    when:
+      type: payload
+      matcher:
+        type: json
+        match:
+          - path: $.type
+            expected: ORDER_CREATED
+
+sink:
+  type: stdout

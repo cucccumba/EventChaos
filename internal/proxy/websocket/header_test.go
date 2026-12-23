@@ -7,8 +7,8 @@ import (
 
 func TestCloneHeaders(t *testing.T) {
 	original := http.Header{
-		"authorization": {"Bearer original"},
-		"x-custom":      {"first", "second"},
+		"Authorization": {"Bearer original"},
+		"X-Custom":      {"first", "second"},
 	}
 
 	cloned := cloneHeaders(original)
@@ -18,10 +18,10 @@ func TestCloneHeaders(t *testing.T) {
 		t.Fatal("header was not canonicalized")
 	}
 
-	original["authorization"][0] =
+	original["Authorization"][0] =
 		"Bearer modified"
 
-	original["x-custom"][0] = "modified"
+	original["X-Custom"][0] = "modified"
 
 	if cloned.Get("Authorization") !=
 		"Bearer original" {

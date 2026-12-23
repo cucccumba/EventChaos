@@ -4,6 +4,35 @@ All notable changes to EventChaos will be documented in this file.
 
 ## [Unreleased]
 
+### Added
+
+- Conditional event matching for all supported transformers.
+- Optional `when` conditions in declarative YAML scenarios.
+- Exact, contains, regex, and JSONPath matching.
+- Event payload, key, ID, and header matchers.
+- Composable AND, OR, and NOT matching conditions.
+- Independent conditional transformations in bidirectional
+  WebSocket proxy pipelines.
+- Per-transformer matching and skipped-event metrics.
+- Matching statistics in text and JSON execution reports.
+- Strict validation of nested matcher configurations.
+
+### Changed
+
+- Extended JSON response matching with JSONPath expressions,
+  array selection, and filters.
+
+### Compatibility
+
+- Existing scenarios without `when` retain their original behavior.
+- Existing transformer ordering and deterministic seed
+  derivation are preserved.
+- Legacy WebSocket initialization matcher configurations
+  remain supported.
+- Legacy environment-based execution remains supported.
+- Added `conditional`, `matched_events`, and `skipped_events`
+  fields to JSON report schema version 1.
+
 ## [0.1.0-alpha.4] - 2026-12-20
 
 ### Added

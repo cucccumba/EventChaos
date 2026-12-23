@@ -4,10 +4,12 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/cucccumba/eventchaos/internal/event"
+	"github.com/cucccumba/eventchaos/internal/matcher"
 	"github.com/cucccumba/eventchaos/internal/metrics"
 	"github.com/cucccumba/eventchaos/internal/transform/drop"
 	"github.com/cucccumba/eventchaos/internal/transform/duplicate"
@@ -43,7 +45,16 @@ func (s pipelineTestStage) Flush(context.Context) ([]event.Event, error) {
 }
 
 func TestEmptyPipeline(t *testing.T) {
-	p := NewPipeline()
+	p, err := NewPipelineWithSteps()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Run("transformers", func(t *testing.T) { checkEmptyPipeline(t, NewPipeline()) })
+	t.Run("steps", func(t *testing.T) { checkEmptyPipeline(t, p) })
+}
+
+func checkEmptyPipeline(t *testing.T, p *Pipeline) {
+	t.Helper()
 	input := event.Event{ID: "input", Payload: []byte("data")}
 	calls := 0
 	emit := func(got event.Event) error {
@@ -61,6 +72,148 @@ func TestEmptyPipeline(t *testing.T) {
 	}
 	if calls != 1 || len(p.Stats()) != 0 {
 		t.Fatalf("got %d emissions and stats %+v", calls, p.Stats())
+	}
+}
+
+func TestNewPipelineWithStepsValidation(t *testing.T) {
+	stage := pipelineTestStage{name: "valid"}
+	for _, tc := range []struct {
+		name string
+		step PipelineStep
+		want string
+	}{
+		{"nil transformer", PipelineStep{}, "transformer must not be nil"},
+		{"invalid matcher", PipelineStep{Transformer: stage, Matcher: matcher.KeyMatcher{}}, "payload matcher must not be nil"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p, err := NewPipelineWithSteps(PipelineStep{Transformer: stage}, tc.step)
+			if p != nil || err == nil || !strings.Contains(err.Error(), "step 1: "+tc.want) {
+				t.Fatalf("got pipeline %v, error %v, want step 1 error containing %q", p, err, tc.want)
+			}
+		})
+	}
+}
+
+func TestPipelineCopiesSteps(t *testing.T) {
+	steps := []PipelineStep{{Transformer: pipelineTestStage{
+		name: "original",
+		apply: func(e event.Event) ([]event.Event, error) {
+			e.ID = "processed"
+			return []event.Event{e}, nil
+		},
+	}}}
+	p, err := NewPipelineWithSteps(steps...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	steps[0] = PipelineStep{Transformer: pipelineTestStage{
+		name: "replacement",
+		apply: func(event.Event) ([]event.Event, error) {
+			return nil, errors.New("replacement ran")
+		},
+	}}
+	var got string
+	if err := p.Process(t.Context(), event.Event{}, func(e event.Event) error {
+		got = e.ID
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if got != "processed" {
+		t.Errorf("emitted ID %q, want processed", got)
+	}
+}
+
+func TestPipelineSkippedStepPropagatesEmitError(t *testing.T) {
+	p, err := NewPipelineWithSteps(PipelineStep{
+		Transformer: pipelineTestStage{name: "skipped", apply: func(event.Event) ([]event.Event, error) {
+			t.Fatal("Apply called for a non-matching event")
+			return nil, nil
+		}},
+		Matcher: matcher.KeyMatcher{Matcher: matcher.ExactMatcher{Expected: []byte("other")}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	input := event.Event{ID: "original", Key: []byte("key"), Payload: []byte("data")}
+	failure := errors.New("emit failed")
+	err = p.Process(t.Context(), input, func(e event.Event) error {
+		if !e.Equal(input) {
+			t.Errorf("emitted %+v, want %+v", e, input)
+		}
+		return failure
+	})
+	if !errors.Is(err, failure) {
+		t.Errorf("Process returned %v, want %v", err, failure)
+	}
+	want := TransformerStats{Name: "skipped", Conditional: true, SkippedEvents: 1}
+	if got := p.Stats()[0]; got != want {
+		t.Errorf("unexpected counters for skipped step: %+v", got)
+	}
+}
+
+// MATCH-METRICS-05
+func TestPipelineConditionalSteps(t *testing.T) {
+	now := time.Unix(100, 0)
+	for _, operation := range []string{"process", "flush", "flushDue"} {
+		t.Run(operation, func(t *testing.T) {
+			expand := func() ([]event.Event, error) {
+				return []event.Event{{ID: "a"}, {ID: "b"}}, nil
+			}
+			source := &pipelineTestTimedStage{
+				pipelineTestStage: pipelineTestStage{
+					name:  "expand",
+					apply: func(event.Event) ([]event.Event, error) { return expand() },
+					flush: expand,
+				},
+				active: true, deadline: now,
+				flushDue: func(time.Time) ([]event.Event, error) { return expand() },
+			}
+			suffix := func(name string) pipelineTestStage {
+				return pipelineTestStage{name: name, apply: func(e event.Event) ([]event.Event, error) {
+					e.ID += "-" + name
+					return []event.Event{e}, nil
+				}}
+			}
+			p, err := NewPipelineWithSteps(
+				PipelineStep{Transformer: source, Matcher: matcher.IDMatcher{Matcher: matcher.ExactMatcher{Expected: []byte("input")}}},
+				PipelineStep{Transformer: suffix("matched"), Matcher: matcher.IDMatcher{Matcher: matcher.ExactMatcher{Expected: []byte("b")}}},
+				PipelineStep{Transformer: suffix("all")},
+			)
+			if err != nil {
+				t.Fatal(err)
+			}
+			checkNextFlushAt(t, p, now, true)
+			var ids []string
+			emit := func(e event.Event) error {
+				ids = append(ids, e.ID)
+				return nil
+			}
+			var inputs uint64
+			switch operation {
+			case "process":
+				inputs = 1
+				err = p.Process(t.Context(), event.Event{ID: "input"}, emit)
+			case "flush":
+				err = p.Flush(t.Context(), emit)
+			case "flushDue":
+				err = p.FlushDue(t.Context(), now, emit)
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if want := []string{"a-all", "b-matched-all"}; !slices.Equal(ids, want) {
+				t.Errorf("emitted %v, want %v", ids, want)
+			}
+			want := []TransformerStats{
+				{Name: "expand", InputEvents: inputs, OutputEvents: 2, Conditional: true, MatchedEvents: inputs},
+				{Name: "matched", InputEvents: 1, OutputEvents: 1, Conditional: true, MatchedEvents: 1, SkippedEvents: 1},
+				{Name: "all", InputEvents: 2, OutputEvents: 2},
+			}
+			if got := p.Stats(); !slices.Equal(got, want) {
+				t.Errorf("stats %+v, want %+v", got, want)
+			}
+		})
 	}
 }
 
@@ -394,5 +547,138 @@ func TestPipelineFlushDue(t *testing.T) {
 				t.Errorf("stats %+v, want %+v", got, wantStats)
 			}
 		})
+	}
+}
+
+type conditionalReorderTest struct {
+	p   *Pipeline
+	ids []string
+}
+
+func newConditionalReorderTest(t *testing.T) *conditionalReorderTest {
+	t.Helper()
+	window, err := reorder.NewWithFlushTimeout(3, 42, time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := NewPipelineWithSteps(PipelineStep{
+		Transformer: window,
+		Matcher:     matcher.KeyMatcher{Matcher: matcher.ExactMatcher{Expected: []byte("match")}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return &conditionalReorderTest{p: p}
+}
+
+func (r *conditionalReorderTest) emit(e event.Event) error {
+	r.ids = append(r.ids, e.ID)
+	return nil
+}
+
+func (r *conditionalReorderTest) process(t *testing.T, key string, ids ...string) {
+	t.Helper()
+	for _, id := range ids {
+		if err := r.p.Process(t.Context(), event.Event{ID: id, Key: []byte(key)}, r.emit); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func TestConditionalReorderWindow(t *testing.T) {
+	r := newConditionalReorderTest(t)
+	r.process(t, "match", "a")
+	r.process(t, "other", "x")
+	r.process(t, "match", "b")
+	if !slices.Equal(r.ids, []string{"x"}) {
+		t.Fatalf("before third match emitted %v, want only x", r.ids)
+	}
+	r.process(t, "match", "c")
+	slices.Sort(r.ids[1:])
+	if !slices.Equal(r.ids, []string{"x", "a", "b", "c"}) {
+		t.Fatalf("unexpected window output %v", r.ids)
+	}
+	checkNextFlushAt(t, r.p, time.Time{}, false)
+}
+
+func (r *conditionalReorderTest) checkStats(t *testing.T, buffered, output uint64) {
+	t.Helper()
+	got := r.p.Stats()[0]
+	if !got.Conditional || got.MatchedEvents != 1 || got.SkippedEvents != 1 ||
+		got.InputEvents != 1 || got.BufferedEvents != buffered || got.OutputEvents != output {
+		t.Errorf("reorder stats %+v, want one match, one skip, buffered=%d, output=%d", got, buffered, output)
+	}
+}
+
+// MATCH-METRICS-06
+func TestConditionalReorderFlush(t *testing.T) {
+	r := newConditionalReorderTest(t)
+	r.process(t, "match", "a")
+	r.process(t, "other", "x")
+	if !slices.Equal(r.ids, []string{"x"}) {
+		t.Fatalf("before flush emitted %v, want only x", r.ids)
+	}
+	r.checkStats(t, 1, 0)
+	if err := r.p.Flush(t.Context(), r.emit); err != nil {
+		t.Fatal(err)
+	}
+	r.checkStats(t, 0, 1)
+	if !slices.Equal(r.ids, []string{"x", "a"}) {
+		t.Fatalf("after flush emitted %v, want [x a]", r.ids)
+	}
+	checkNextFlushAt(t, r.p, time.Time{}, false)
+}
+
+func TestConditionalReorderDeadline(t *testing.T) {
+	r := newConditionalReorderTest(t)
+	r.process(t, "other", "x")
+	checkNextFlushAt(t, r.p, time.Time{}, false)
+	r.process(t, "match", "a")
+	deadline, ok := r.p.NextFlushAt()
+	if !ok {
+		t.Fatal("missing deadline after match")
+	}
+	r.process(t, "other", "y")
+	checkNextFlushAt(t, r.p, deadline, true)
+}
+
+// MATCH-METRICS-07
+func TestConditionalReorderFlushDue(t *testing.T) {
+	r := newConditionalReorderTest(t)
+	r.process(t, "match", "a")
+	r.process(t, "other", "x")
+	deadline, ok := r.p.NextFlushAt()
+	if !ok {
+		t.Fatal("missing deadline after match")
+	}
+	if err := r.p.FlushDue(t.Context(), deadline.Add(-time.Nanosecond), r.emit); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(r.ids, []string{"x"}) {
+		t.Fatalf("before deadline emitted %v, want only x", r.ids)
+	}
+	r.checkStats(t, 1, 0)
+	if err := r.p.FlushDue(t.Context(), deadline, r.emit); err != nil {
+		t.Fatal(err)
+	}
+	r.checkStats(t, 0, 1)
+	if !slices.Equal(r.ids, []string{"x", "a"}) {
+		t.Fatalf("at deadline emitted %v, want [x a]", r.ids)
+	}
+	checkNextFlushAt(t, r.p, time.Time{}, false)
+}
+
+func TestConditionalReorderDeterminism(t *testing.T) {
+	baseline := newConditionalReorderTest(t)
+	mixed := newConditionalReorderTest(t)
+	ids := []string{"a", "b", "c", "d", "e", "f"}
+	baseline.process(t, "match", ids...)
+	for _, id := range ids {
+		mixed.process(t, "other", "x")
+		mixed.process(t, "match", id)
+	}
+	got := slices.DeleteFunc(mixed.ids, func(id string) bool { return id == "x" })
+	if len(got) != len(ids) || !slices.Equal(got, baseline.ids) {
+		t.Fatalf("matched order with bypass %v, without bypass %v", got, baseline.ids)
 	}
 }

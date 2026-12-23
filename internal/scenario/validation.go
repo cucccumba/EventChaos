@@ -3,9 +3,11 @@ package scenario
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"strings"
 	"time"
 
+	matchconfig "github.com/cucccumba/eventchaos/internal/scenario/matcher"
 	"github.com/cucccumba/eventchaos/internal/scenario/params"
 	ws "github.com/cucccumba/eventchaos/internal/scenario/websocket"
 )
@@ -94,7 +96,7 @@ func (s *Scenario) validateStreamingMode(
 		return fmt.Errorf("sink: %w", err)
 	}
 
-	transforms, err := validateTransformers(
+	transforms, err := validateTransformerSteps(
 		s.Transforms,
 	)
 	if err != nil {
@@ -106,34 +108,6 @@ func (s *Scenario) validateStreamingMode(
 	result.Transforms = transforms
 
 	return nil
-}
-
-func validateTransformers(
-	components []ComponentConfig,
-) ([]TransformerConfig, error) {
-	result := make(
-		[]TransformerConfig,
-		0,
-		len(components),
-	)
-
-	for i, component := range components {
-		transformer, err := validateTransformer(
-			component,
-		)
-		if err != nil {
-			return nil, fmt.Errorf(
-				"[%d] (%s): %w",
-				i,
-				component.Type,
-				err,
-			)
-		}
-
-		result = append(result, transformer)
-	}
-
-	return result, nil
 }
 
 func validateSource(
@@ -406,4 +380,73 @@ func validateSyncDelay(
 		MinDelay:    minDelay,
 		MaxDelay:    maxDelay,
 	}, nil
+}
+
+func validateTransformerStep(
+	component ComponentConfig,
+) (TransformerStepConfig, error) {
+	var cfg TransformerStepConfig
+
+	parameters := maps.Clone(component.Params)
+
+	rawMatcher, err := params.MapParam(
+		parameters,
+		"when",
+	)
+	if err != nil {
+		return cfg, err
+	}
+
+	delete(parameters, "when")
+
+	cfg.Transformer, err = validateTransformer(
+		ComponentConfig{
+			Type:   component.Type,
+			Params: parameters,
+		},
+	)
+	if err != nil {
+		return cfg, err
+	}
+
+	if rawMatcher != nil {
+		cfg.Matcher, err =
+			matchconfig.ValidateEventMatcher(
+				rawMatcher,
+			)
+
+		if err != nil {
+			return cfg, fmt.Errorf("when: %w", err)
+		}
+	}
+
+	return cfg, nil
+}
+
+func validateTransformerSteps(
+	components []ComponentConfig,
+) ([]TransformerStepConfig, error) {
+	result := make(
+		[]TransformerStepConfig,
+		0,
+		len(components),
+	)
+
+	for i, component := range components {
+		step, err := validateTransformerStep(
+			component,
+		)
+		if err != nil {
+			return nil, fmt.Errorf(
+				"[%d] (%s): %w",
+				i,
+				component.Type,
+				err,
+			)
+		}
+
+		result = append(result, step)
+	}
+
+	return result, nil
 }

@@ -5,77 +5,50 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/cucccumba/eventchaos/internal/scenario/matcher"
 )
 
-func TestValidateMatcher(t *testing.T) {
-	tests := []struct {
-		name   string
-		params map[string]any
-		want   MatcherConfig
-	}{
-		{"exact", map[string]any{"type": "exact", "expected": "pong"}, ExactMatcherConfig{Expected: []byte("pong")}},
-		{"empty exact", map[string]any{"type": "exact", "expected": ""}, ExactMatcherConfig{Expected: []byte("")}},
-		{"contains", map[string]any{"type": "contains", "expected": "ready"}, ContainsMatcherConfig{Expected: []byte("ready")}},
-		{"regex", map[string]any{"type": "regex", "pattern": "^id-[0-9]+$"}, RegexMatcherConfig{Pattern: "^id-[0-9]+$"}},
-		{"json", map[string]any{
-			"type": "json",
-			"match": []any{
-				map[string]any{"path": "event.name", "expected": "ready"},
-				map[string]any{"path": "count", "expected": 3},
-				map[string]any{"path": "data", "expected": map[string]any{"ids": []any{1, 2}}},
-			},
-			"reject": []any{
-				map[string]any{"path": "failed", "expected": true},
-				map[string]any{"path": "event.id", "expected": nil},
-			},
-		}, JSONMatcherConfig{
-			MatchConditions: []JSONConditionConfig{
-				{Path: "event.name", Expected: json.RawMessage(`"ready"`)},
-				{Path: "count", Expected: json.RawMessage("3")},
-				{Path: "data", Expected: json.RawMessage(`{"ids":[1,2]}`)},
-			},
-			RejectConditions: []JSONConditionConfig{
-				{Path: "failed", Expected: json.RawMessage("true")},
-				{Path: "event.id", Expected: json.RawMessage("null")},
-			},
-		}},
+func TestValidateResponseMatcher(t *testing.T) {
+	condition := func(value bool) []any {
+		return []any{map[string]any{"path": "ok", "expected": value}}
 	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			got, err := validateMatcher(tt.params)
+	success := matcher.JSONMatcherConfig{Conditions: []matcher.JSONConditionConfig{{Path: "ok", Expected: []byte("true")}}}
+	reject := matcher.JSONMatcherConfig{Conditions: []matcher.JSONConditionConfig{{Path: "ok", Expected: []byte("false")}}}
+	for _, tc := range []struct {
+		name    string
+		params  map[string]any
+		want    *ResponseMatcherConfig
+		wantErr string
+	}{
+		{"exact", map[string]any{"type": "exact", "expected": "ok"}, &ResponseMatcherConfig{SuccessMatcher: matcher.ExactMatcherConfig{Expected: []byte("ok")}}, ""},
+		{"contains", map[string]any{"type": "contains", "expected": "ack"}, &ResponseMatcherConfig{SuccessMatcher: matcher.ContainsMatcherConfig{Expected: []byte("ack")}}, ""},
+		{"regex", map[string]any{"type": "regex", "pattern": "^ok$"}, &ResponseMatcherConfig{SuccessMatcher: matcher.RegexMatcherConfig{Pattern: "^ok$"}}, ""},
+		{"json", map[string]any{"type": "json", "match": condition(true)}, &ResponseMatcherConfig{SuccessMatcher: success}, ""},
+		{"json with reject", map[string]any{"type": "json", "match": condition(true), "reject": condition(false)}, &ResponseMatcherConfig{SuccessMatcher: success, RejectMatcher: reject}, ""},
+		{"empty reject", map[string]any{"type": "json", "match": condition(true), "reject": []any{}}, &ResponseMatcherConfig{SuccessMatcher: success}, ""},
+		{"only reject", map[string]any{"type": "json", "reject": condition(false)}, nil, "JSON matcher requires match conditions"},
+		{"regex with reject", map[string]any{"type": "regex", "pattern": "ok", "reject": condition(false)}, nil, "unknown parameters: reject"},
+		{"invalid reject path", map[string]any{"type": "json", "match": condition(true), "reject": []any{map[string]any{"path": "event..id", "expected": nil}}}, nil, "reject[0]: invalid JSON condition path"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			before, err := json.Marshal(tc.params)
 			if err != nil {
 				t.Fatal(err)
 			}
-			if !reflect.DeepEqual(got, tt.want) {
-				t.Errorf("got %#v, want %#v", got, tt.want)
+			got, err := validateResponseMatcher(tc.params)
+			if after, e := json.Marshal(tc.params); e != nil || string(after) != string(before) {
+				t.Errorf("parameters changed from %s to %s (error %v)", before, after, e)
 			}
-		})
-	}
-}
-
-func TestValidateMatcherErrors(t *testing.T) {
-	validMatch := []any{map[string]any{"path": "ok", "expected": true}}
-	tests := []struct {
-		name      string
-		params    map[string]any
-		wantError string
-	}{
-		{"unknown type", map[string]any{"type": "other"}, "unsupported response matcher type"},
-		{"missing expected", map[string]any{"type": "exact"}, "expected is required"},
-		{"empty contains", map[string]any{"type": "contains", "expected": ""}, "contains pattern must not be empty"},
-		{"missing pattern", map[string]any{"type": "regex"}, "regex pattern is required"},
-		{"invalid regex", map[string]any{"type": "regex", "pattern": "["}, "invalid regex pattern"},
-		{"unknown matcher parameter", map[string]any{"type": "exact", "expected": "ok", "extra": true}, "unknown parameters: extra"},
-		{"missing match", map[string]any{"type": "json"}, "JSON matcher requires match conditions"},
-		{"missing condition expected", map[string]any{"type": "json", "match": []any{map[string]any{"path": "ok"}}}, "match[0]: expected is required"},
-		{"invalid path", map[string]any{"type": "json", "match": validMatch, "reject": []any{map[string]any{"path": "event..id", "expected": nil}}}, "reject[0]: invalid JSON condition path"},
-		{"unknown condition parameter", map[string]any{"type": "json", "match": []any{map[string]any{"path": "ok", "expected": true, "extra": true}}}, "match[0]: unknown parameters: extra"},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			_, err := validateMatcher(tt.params)
-			if err == nil || !strings.Contains(err.Error(), tt.wantError) {
-				t.Errorf("got error %v, want error containing %q", err, tt.wantError)
+			if tc.wantErr != "" {
+				if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
+					t.Fatalf("error = %v, want %q", err, tc.wantErr)
+				}
+			} else if err != nil {
+				t.Fatal(err)
+			}
+			if !reflect.DeepEqual(got, tc.want) {
+				t.Errorf("response = %#v, want %#v", got, tc.want)
 			}
 		})
 	}

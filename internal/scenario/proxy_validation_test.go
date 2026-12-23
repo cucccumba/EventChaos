@@ -78,17 +78,17 @@ proxy:
 		t.Fatal("unexpected transformer count")
 	}
 
-	drop, ok := requests[0].(DropConfig)
+	drop, ok := requests[0].Transformer.(DropConfig)
 	if !ok || drop.Probability != 0.1 {
 		t.Fatal("invalid drop configuration")
 	}
 
-	duplicate, ok := responses[0].(DuplicateConfig)
+	duplicate, ok := responses[0].Transformer.(DuplicateConfig)
 	if !ok || duplicate.Probability != 0.5 {
 		t.Fatal("invalid duplicate configuration")
 	}
 
-	reorder, ok := responses[1].(ReorderConfig)
+	reorder, ok := responses[1].Transformer.(ReorderConfig)
 	if !ok || reorder.Window != 4 {
 		t.Fatal("invalid reorder configuration")
 	}
