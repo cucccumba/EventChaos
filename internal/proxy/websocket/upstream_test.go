@@ -12,48 +12,9 @@ import (
 
 	ws "github.com/coder/websocket"
 
+	"github.com/cucccumba/eventchaos/internal/testutil/wsutil"
 	transport "github.com/cucccumba/eventchaos/internal/transport/websocket"
 )
-
-func newTestUpstream(
-	t *testing.T,
-) (string, <-chan *ws.Conn) {
-	t.Helper()
-
-	accepted := make(chan *ws.Conn, 1)
-
-	server := httptest.NewServer(
-		http.HandlerFunc(
-			func(w http.ResponseWriter, r *http.Request) {
-				conn, err := ws.Accept(w, r, nil)
-				if err != nil {
-					return
-				}
-
-				select {
-				case accepted <- conn:
-				default:
-					_ = conn.CloseNow()
-				}
-			},
-		),
-	)
-
-	t.Cleanup(func() {
-		server.Close()
-
-		select {
-		case conn := <-accepted:
-			_ = conn.CloseNow()
-		default:
-		}
-	})
-
-	return "ws" + strings.TrimPrefix(
-		server.URL,
-		"http",
-	), accepted
-}
 
 // Hold the upstream HTTP request before upgrade until the test releases it.
 func proxyDuringDial(t *testing.T, ctx context.Context) (
@@ -80,7 +41,7 @@ func proxyDuringDial(t *testing.T, ctx context.Context) (
 	t.Cleanup(server.Close)
 	options := validOptions()
 	options.Downstream.ListenAddress = "127.0.0.1:0"
-	options.Upstream.URL = "ws" + strings.TrimPrefix(server.URL, "http")
+	options.Upstream.URL = wsutil.URL(server)
 	proxy, err := New(ctx, options)
 	if err != nil {
 		t.Fatal(err)
@@ -147,7 +108,7 @@ func TestProxyDownstreamDisconnectCancelsUpstreamDial(t *testing.T) {
 }
 
 func TestProxyConnectsUpstream(t *testing.T) {
-	upstreamURL, accepted := newTestUpstream(t)
+	upstreamURL, accepted := wsutil.NewServer(t)
 
 	options := validOptions()
 	options.Upstream.URL = upstreamURL
@@ -183,13 +144,7 @@ func TestProxyConnectsUpstream(t *testing.T) {
 	}
 	defer client.CloseNow()
 
-	var peer *ws.Conn
-
-	select {
-	case peer = <-accepted:
-	case <-ctx.Done():
-		t.Fatal("upstream was not connected")
-	}
+	peer := wsutil.WaitForConn(t, ctx, accepted)
 	defer peer.CloseNow()
 
 	cancel()
@@ -221,8 +176,7 @@ func TestProxyUpstreamHandshakeFailure(t *testing.T) {
 
 	options := validOptions()
 
-	options.Upstream.URL = "ws" +
-		strings.TrimPrefix(server.URL, "http") +
+	options.Upstream.URL = wsutil.URL(server) +
 		"/?token=secret-token"
 
 	options.Downstream.ListenAddress = "127.0.0.1:0"
@@ -306,8 +260,7 @@ func TestProxyCloseDuringUpstreamDial(t *testing.T) {
 
 	options := validOptions()
 
-	options.Upstream.URL = "ws" +
-		strings.TrimPrefix(server.URL, "http")
+	options.Upstream.URL = wsutil.URL(server)
 
 	options.Upstream.ConnectTimeout = 30 * time.Second
 	options.Downstream.ListenAddress = "127.0.0.1:0"
@@ -404,8 +357,7 @@ func TestProxyUpstreamAuthentication(t *testing.T) {
 
 	options := validOptions()
 
-	options.Upstream.URL = "ws" +
-		strings.TrimPrefix(server.URL, "http")
+	options.Upstream.URL = wsutil.URL(server)
 
 	options.Downstream.ListenAddress =
 		"127.0.0.1:0"
@@ -505,8 +457,7 @@ func TestProxyRejectsUpstreamRedirect(t *testing.T) {
 
 	options := validOptions()
 
-	options.Upstream.URL = "ws" +
-		strings.TrimPrefix(server.URL, "http")
+	options.Upstream.URL = wsutil.URL(server)
 
 	options.Upstream.ForwardHeaders = []string{"Authorization"}
 	options.Upstream.Headers = http.Header{

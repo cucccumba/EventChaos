@@ -7,12 +7,12 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
-	"strings"
 	"testing"
 	"time"
 
 	ws "github.com/coder/websocket"
 	"github.com/cucccumba/eventchaos/internal/testutil/tlsutil"
+	"github.com/cucccumba/eventchaos/internal/testutil/wsutil"
 	transport "github.com/cucccumba/eventchaos/internal/transport/websocket"
 )
 
@@ -43,7 +43,7 @@ func dialTestTLS(t *testing.T, server *httptest.Server, config *tls.Config) erro
 	defer cancel()
 	source, err := New(ctx, Options{
 		SourceOptions: transport.SourceOptions{
-			URL:            "wss" + strings.TrimPrefix(server.URL, "https"),
+			URL:            wsutil.URL(server),
 			MaxMessageSize: 1024,
 		},
 		TLSConfig: config,
@@ -60,8 +60,7 @@ func dialTestTLS(t *testing.T, server *httptest.Server, config *tls.Config) erro
 }
 
 func trustedServerConfig(server *httptest.Server) *tls.Config {
-	roots := x509.NewCertPool()
-	roots.AddCert(server.Certificate())
+	roots := tlsutil.ServerRootCAs(server)
 	return &tls.Config{RootCAs: roots}
 }
 

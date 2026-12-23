@@ -23,6 +23,7 @@ import (
 
 	"github.com/cucccumba/eventchaos/internal/report"
 	"github.com/cucccumba/eventchaos/internal/testutil/tlsutil"
+	"github.com/cucccumba/eventchaos/internal/testutil/wsutil"
 )
 
 type proxyDiagnostics struct {
@@ -166,9 +167,7 @@ func TestCLIWebSocketProxyScenario(t *testing.T) {
 
 	t.Setenv(
 		"TEST_PROXY_UPSTREAM_URL",
-		"ws"+strings.TrimPrefix(
-			server.URL, "http",
-		),
+		wsutil.URL(server),
 	)
 
 	path := writeScenarioFile(t, `
@@ -401,10 +400,7 @@ func TestCLIWebSocketProxyUpstreamFailure(
 
 	t.Setenv(
 		"TEST_PROXY_UPSTREAM_URL",
-		"ws"+strings.TrimPrefix(
-			server.URL,
-			"http",
-		)+"?token="+secret,
+		wsutil.URL(server)+"?token="+secret,
 	)
 
 	path := writeScenarioFile(t, `
@@ -788,7 +784,7 @@ proxy:
       - type: duplicate
         probability: 1.0
 `,
-		"wss"+strings.TrimPrefix(server.URL, "https"),
+		wsutil.URL(server),
 		upstreamCAFile,
 		upstreamCertFile,
 		upstreamKeyFile,
@@ -1036,7 +1032,7 @@ proxy:
     url: %q
   downstream:
     listen_address: "127.0.0.1:0"
-`, "ws"+strings.TrimPrefix(server.URL, "http")))
+`, wsutil.URL(server)))
 	reportPath := filepath.Join(t.TempDir(), "report.json")
 	runCtx, cancelRun := context.WithCancel(ctx)
 	defer cancelRun()

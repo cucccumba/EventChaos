@@ -11,13 +11,14 @@ import (
 	"github.com/cucccumba/eventchaos/internal/engine"
 	"github.com/cucccumba/eventchaos/internal/event"
 	"github.com/cucccumba/eventchaos/internal/proxy/websocket/session"
+	"github.com/cucccumba/eventchaos/internal/testutil/wsutil"
 	"github.com/cucccumba/eventchaos/internal/transform/reorder"
 )
 
 func newTestProxy(t *testing.T) *Proxy {
 	t.Helper()
 
-	upstreamURL, _ := newTestUpstream(t)
+	upstreamURL, _ := wsutil.NewServer(t)
 
 	options := validOptions()
 

@@ -7,62 +7,16 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
-	"strings"
 	"testing"
 	"time"
 
 	ws "github.com/coder/websocket"
+	"github.com/cucccumba/eventchaos/internal/testutil/tlsutil"
+	"github.com/cucccumba/eventchaos/internal/testutil/wsutil"
 )
 
-func newTestTLSUpstream(
-	t *testing.T,
-) (*httptest.Server, <-chan *ws.Conn) {
-	t.Helper()
-
-	accepted := make(chan *ws.Conn, 1)
-
-	server := httptest.NewTLSServer(
-		http.HandlerFunc(
-			func(w http.ResponseWriter, r *http.Request) {
-				conn, err := ws.Accept(w, r, nil)
-				if err != nil {
-					return
-				}
-
-				select {
-				case accepted <- conn:
-				default:
-					_ = conn.CloseNow()
-				}
-			},
-		),
-	)
-
-	t.Cleanup(func() {
-		server.Close()
-
-		select {
-		case conn := <-accepted:
-			_ = conn.CloseNow()
-		default:
-		}
-	})
-
-	return server, accepted
-}
-
-func testServerRootCAs(
-	server *httptest.Server,
-) *x509.CertPool {
-	roots := x509.NewCertPool()
-
-	roots.AddCert(server.Certificate())
-
-	return roots
-}
-
 func TestProxyUpstreamTLS(t *testing.T) {
-	server, accepted := newTestTLSUpstream(t)
+	server, accepted := wsutil.NewTLSServer(t)
 
 	ctx, cancel := context.WithTimeout(
 		t.Context(),
@@ -72,11 +26,10 @@ func TestProxyUpstreamTLS(t *testing.T) {
 
 	options := validOptions()
 
-	options.Upstream.URL = "wss" +
-		strings.TrimPrefix(server.URL, "https")
+	options.Upstream.URL = wsutil.URL(server)
 
 	options.Upstream.TLSConfig = &tls.Config{
-		RootCAs: testServerRootCAs(server),
+		RootCAs: tlsutil.ServerRootCAs(server),
 	}
 
 	options.Downstream.ListenAddress =
@@ -146,7 +99,7 @@ func TestProxyUpstreamTLS(t *testing.T) {
 func TestProxyRejectsInvalidUpstreamCertificate(
 	t *testing.T,
 ) {
-	server, _ := newTestTLSUpstream(t)
+	server, _ := wsutil.NewTLSServer(t)
 
 	tests := []struct {
 		name   string
@@ -161,7 +114,7 @@ func TestProxyRejectsInvalidUpstreamCertificate(
 		{
 			name: "server name mismatch",
 			config: &tls.Config{
-				RootCAs: testServerRootCAs(server),
+				RootCAs: tlsutil.ServerRootCAs(server),
 
 				ServerName: "upstream.invalid",
 			},
@@ -178,11 +131,7 @@ func TestProxyRejectsInvalidUpstreamCertificate(
 
 			options := validOptions()
 
-			options.Upstream.URL = "wss" +
-				strings.TrimPrefix(
-					server.URL,
-					"https",
-				)
+			options.Upstream.URL = wsutil.URL(server)
 
 			options.Upstream.TLSConfig = tt.config
 
@@ -302,11 +251,10 @@ func TestProxyUpstreamMutualTLS(t *testing.T) {
 
 	options := validOptions()
 
-	options.Upstream.URL = "wss" +
-		strings.TrimPrefix(server.URL, "https")
+	options.Upstream.URL = wsutil.URL(server)
 
 	options.Upstream.TLSConfig = &tls.Config{
-		RootCAs: testServerRootCAs(server),
+		RootCAs: tlsutil.ServerRootCAs(server),
 
 		Certificates: []tls.Certificate{
 			certificate,
@@ -419,15 +367,11 @@ func TestProxyRejectsInvalidUpstreamClientCertificate(
 
 			options := validOptions()
 
-			options.Upstream.URL = "wss" +
-				strings.TrimPrefix(
-					server.URL,
-					"https",
-				)
+			options.Upstream.URL = wsutil.URL(server)
 
 			options.Upstream.TLSConfig =
 				&tls.Config{
-					RootCAs: testServerRootCAs(server),
+					RootCAs: tlsutil.ServerRootCAs(server),
 
 					Certificates: tt.certificates,
 				}
@@ -479,7 +423,7 @@ func TestProxyRejectsInvalidUpstreamClientCertificate(
 }
 
 func TestProxyUpstreamInsecureTLS(t *testing.T) {
-	server, accepted := newTestTLSUpstream(t)
+	server, accepted := wsutil.NewTLSServer(t)
 
 	ctx, cancel := context.WithTimeout(
 		t.Context(),
@@ -489,8 +433,7 @@ func TestProxyUpstreamInsecureTLS(t *testing.T) {
 
 	options := validOptions()
 
-	options.Upstream.URL = "wss" +
-		strings.TrimPrefix(server.URL, "https")
+	options.Upstream.URL = wsutil.URL(server)
 
 	options.Upstream.TLSConfig = &tls.Config{
 		InsecureSkipVerify: true,

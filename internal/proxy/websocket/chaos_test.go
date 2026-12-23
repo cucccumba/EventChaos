@@ -14,6 +14,7 @@ import (
 	"github.com/cucccumba/eventchaos/internal/engine"
 	"github.com/cucccumba/eventchaos/internal/event"
 	"github.com/cucccumba/eventchaos/internal/metrics"
+	"github.com/cucccumba/eventchaos/internal/testutil/wsutil"
 	"github.com/cucccumba/eventchaos/internal/transform/drop"
 	"github.com/cucccumba/eventchaos/internal/transform/duplicate"
 	"github.com/cucccumba/eventchaos/internal/transform/reorder"
@@ -33,7 +34,7 @@ func newChaosProxy(
 func newLimitedChaosProxy(t *testing.T, ctx context.Context, modify func(*Options), maxInput, maxPublished uint64) (*ws.Conn, *ws.Conn, <-chan proxyRunResult) {
 	t.Helper()
 
-	upstreamURL, accepted := newTestUpstream(t)
+	upstreamURL, accepted := wsutil.NewServer(t)
 
 	options := validOptions()
 
@@ -73,14 +74,7 @@ func newLimitedChaosProxy(t *testing.T, ctx context.Context, modify func(*Option
 		_ = client.CloseNow()
 	})
 
-	var peer *ws.Conn
-
-	select {
-	case peer = <-accepted:
-
-	case <-ctx.Done():
-		t.Fatal("upstream was not connected")
-	}
+	peer := wsutil.WaitForConn(t, ctx, accepted)
 
 	t.Cleanup(func() {
 		_ = peer.CloseNow()

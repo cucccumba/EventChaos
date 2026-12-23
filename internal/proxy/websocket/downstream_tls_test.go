@@ -12,6 +12,8 @@ import (
 
 	ws "github.com/coder/websocket"
 
+	"github.com/cucccumba/eventchaos/internal/testutil/tlsutil"
+	"github.com/cucccumba/eventchaos/internal/testutil/wsutil"
 	transport "github.com/cucccumba/eventchaos/internal/transport/websocket"
 )
 
@@ -51,22 +53,19 @@ func TestProxyDownstreamTLS(t *testing.T) {
 
 			if secureUpstream {
 				server, connections :=
-					newTestTLSUpstream(t)
+					wsutil.NewTLSServer(t)
 
 				options.Upstream.URL =
-					"wss" + strings.TrimPrefix(
-						server.URL,
-						"https",
-					)
+					wsutil.URL(server)
 
 				options.Upstream.TLSConfig = &tls.Config{
-					RootCAs: testServerRootCAs(server),
+					RootCAs: tlsutil.ServerRootCAs(server),
 				}
 
 				accepted = connections
 			} else {
 				options.Upstream.URL, accepted =
-					newTestUpstream(t)
+					wsutil.NewServer(t)
 			}
 
 			proxy, err := New(ctx, options)
@@ -166,7 +165,7 @@ func TestProxyDownstreamMutualTLS(t *testing.T) {
 		newTestClientCertificate(t)
 
 	upstreamURL, accepted :=
-		newTestUpstream(t)
+		wsutil.NewServer(t)
 
 	options := validOptions()
 
@@ -430,7 +429,7 @@ func TestProxyURLRemainsStableAfterStart(t *testing.T) {
 			defer cancel()
 
 			upstreamURL, accepted :=
-				newTestUpstream(t)
+				wsutil.NewServer(t)
 
 			options := validOptions()
 
@@ -483,14 +482,7 @@ func TestProxyURLRemainsStableAfterStart(t *testing.T) {
 			}
 			defer client.CloseNow()
 
-			var peer *ws.Conn
-
-			select {
-			case peer = <-accepted:
-
-			case <-ctx.Done():
-				t.Fatal("upstream was not connected")
-			}
+			peer := wsutil.WaitForConn(t, ctx, accepted)
 			defer peer.CloseNow()
 
 			if proxy.URL() != initialURL {

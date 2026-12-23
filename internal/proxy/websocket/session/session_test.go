@@ -3,14 +3,12 @@ package session
 import (
 	"context"
 	"errors"
-	"net/http"
-	"net/http/httptest"
-	"strings"
 	"testing"
 	"time"
 
 	ws "github.com/coder/websocket"
 	"github.com/cucccumba/eventchaos/internal/engine"
+	"github.com/cucccumba/eventchaos/internal/testutil/wsutil"
 	transport "github.com/cucccumba/eventchaos/internal/transport/websocket"
 )
 
@@ -74,30 +72,7 @@ func TestResultCopiesTransformerStats(t *testing.T) {
 }
 
 func TestSessionReleasesResources(t *testing.T) {
-	ctx, stop := context.WithTimeout(t.Context(), 5*time.Second)
-	defer stop()
-	accepted := make(chan *ws.Conn, 1)
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		conn, err := ws.Accept(w, r, nil)
-		if err != nil {
-			t.Errorf("accept websocket: %v", err)
-			return
-		}
-		accepted <- conn
-	}))
-	defer server.Close()
-	client, _, err := ws.Dial(ctx, "ws"+strings.TrimPrefix(server.URL, "http"), nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer client.CloseNow()
-	var peer *ws.Conn
-	select {
-	case peer = <-accepted:
-	case <-ctx.Done():
-		t.Fatal(ctx.Err())
-	}
-	defer peer.CloseNow()
+	ctx, client, peer := wsutil.NewPair(t)
 
 	limits := transport.ReadBufferLimits{MaxEvents: 1, MaxBytes: 1024}
 	reader := transport.NewReader(limits)

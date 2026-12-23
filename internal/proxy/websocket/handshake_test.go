@@ -4,12 +4,11 @@ import (
 	"context"
 	"errors"
 	"net/http"
-	"net/http/httptest"
-	"strings"
 	"testing"
 	"time"
 
 	ws "github.com/coder/websocket"
+	"github.com/cucccumba/eventchaos/internal/testutil/wsutil"
 )
 
 func TestProxyOriginValidation(t *testing.T) {
@@ -19,7 +18,7 @@ func TestProxyOriginValidation(t *testing.T) {
 	)
 	defer cancel()
 
-	upstreamURL, accepted := newTestUpstream(t)
+	upstreamURL, accepted := wsutil.NewServer(t)
 
 	options := validOptions()
 
@@ -75,13 +74,7 @@ func TestProxyOriginValidation(t *testing.T) {
 	}
 	defer client.CloseNow()
 
-	var peer *ws.Conn
-
-	select {
-	case peer = <-accepted:
-	case <-ctx.Done():
-		t.Fatal("upstream was not connected")
-	}
+	peer := wsutil.WaitForConn(t, ctx, accepted)
 
 	defer peer.CloseNow()
 
@@ -100,53 +93,6 @@ func TestProxyOriginValidation(t *testing.T) {
 	stopChaosProxy(t, cancel, done)
 }
 
-func newSubprotocolUpstream(
-	t *testing.T,
-	protocols []string,
-) (string, <-chan *ws.Conn) {
-	t.Helper()
-
-	accepted := make(chan *ws.Conn, 1)
-
-	server := httptest.NewServer(
-		http.HandlerFunc(
-			func(w http.ResponseWriter, r *http.Request) {
-				conn, err := ws.Accept(
-					w,
-					r,
-					&ws.AcceptOptions{
-						Subprotocols: protocols,
-					},
-				)
-				if err != nil {
-					return
-				}
-
-				select {
-				case accepted <- conn:
-				default:
-					_ = conn.CloseNow()
-				}
-			},
-		),
-	)
-
-	t.Cleanup(func() {
-		server.Close()
-
-		select {
-		case conn := <-accepted:
-			_ = conn.CloseNow()
-		default:
-		}
-	})
-
-	return "ws" + strings.TrimPrefix(
-		server.URL,
-		"http",
-	), accepted
-}
-
 func TestProxySubprotocolPropagation(t *testing.T) {
 	ctx, cancel := context.WithTimeout(
 		t.Context(),
@@ -154,10 +100,7 @@ func TestProxySubprotocolPropagation(t *testing.T) {
 	)
 	defer cancel()
 
-	upstreamURL, accepted := newSubprotocolUpstream(
-		t,
-		[]string{"protocol-a", "protocol-b"},
-	)
+	upstreamURL, accepted := wsutil.NewServer(t, "protocol-a", "protocol-b")
 
 	options := validOptions()
 
@@ -235,10 +178,7 @@ func TestProxyRejectsSubprotocolMismatch(t *testing.T) {
 	)
 	defer cancel()
 
-	upstreamURL, _ := newSubprotocolUpstream(
-		t,
-		[]string{"protocol-b"},
-	)
+	upstreamURL, _ := wsutil.NewServer(t, "protocol-b")
 
 	options := validOptions()
 
@@ -304,10 +244,7 @@ func TestProxyRequiresSubprotocol(t *testing.T) {
 	)
 	defer cancel()
 
-	upstreamURL, accepted := newSubprotocolUpstream(
-		t,
-		[]string{"mqtt"},
-	)
+	upstreamURL, accepted := wsutil.NewServer(t, "mqtt")
 
 	options := validOptions()
 
@@ -363,13 +300,7 @@ func TestProxyRequiresSubprotocol(t *testing.T) {
 	}
 	defer client.CloseNow()
 
-	var peer *ws.Conn
-
-	select {
-	case peer = <-accepted:
-	case <-ctx.Done():
-		t.Fatal("upstream was not connected")
-	}
+	peer := wsutil.WaitForConn(t, ctx, accepted)
 	defer peer.CloseNow()
 
 	if peer.Subprotocol() != "mqtt" {

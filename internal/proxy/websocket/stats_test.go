@@ -7,6 +7,7 @@ import (
 	"time"
 
 	ws "github.com/coder/websocket"
+	"github.com/cucccumba/eventchaos/internal/testutil/wsutil"
 )
 
 type proxyRunResult struct {
@@ -39,7 +40,7 @@ func TestProxyStats(t *testing.T) {
 	)
 	defer cancel()
 
-	upstreamURL, accepted := newTestUpstream(t)
+	upstreamURL, accepted := wsutil.NewServer(t)
 
 	options := validOptions()
 	options.Seed = 42
@@ -66,13 +67,7 @@ func TestProxyStats(t *testing.T) {
 	}
 	defer client.CloseNow()
 
-	var peer *ws.Conn
-
-	select {
-	case peer = <-accepted:
-	case <-ctx.Done():
-		t.Fatal("upstream was not connected")
-	}
+	peer := wsutil.WaitForConn(t, ctx, accepted)
 	defer peer.CloseNow()
 
 	for i := 0; i < 3; i++ {

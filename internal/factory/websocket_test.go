@@ -20,6 +20,7 @@ import (
 
 	"github.com/cucccumba/eventchaos/internal/scenario"
 	scenariotls "github.com/cucccumba/eventchaos/internal/scenario/tls"
+	"github.com/cucccumba/eventchaos/internal/testutil/wsutil"
 	transport "github.com/cucccumba/eventchaos/internal/transport/websocket"
 )
 
@@ -81,7 +82,7 @@ source:
     max_attempts: 2
 sink:
   type: stdout
-`, "ws"+strings.TrimPrefix(server.URL, "http"))
+`, wsutil.URL(server))
 	sc, err := scenario.Decode(strings.NewReader(document))
 	if err != nil {
 		t.Fatal(err)
@@ -142,7 +143,7 @@ func TestBuildWebSocketSourceTLS(t *testing.T) {
 	defer server.Close()
 
 	var cfg scenario.WebSocketSourceConfig
-	cfg.URL = "wss" + strings.TrimPrefix(server.URL, "https")
+	cfg.URL = wsutil.URL(server)
 	cfg.MaxMessageSize = 1024
 
 	t.Run("untrusted certificate", func(t *testing.T) {
@@ -205,7 +206,7 @@ func TestBuildWebSocketSourceInvalidTLS(t *testing.T) {
 	defer server.Close()
 
 	var cfg scenario.WebSocketSourceConfig
-	cfg.URL = "wss" + strings.TrimPrefix(server.URL, "https")
+	cfg.URL = wsutil.URL(server)
 	cfg.MaxMessageSize = 1024
 	cfg.TLS = &scenariotls.Config{CAFile: filepath.Join(t.TempDir(), "missing.pem")}
 	source, cleanup, err := BuildSource(context.Background(), cfg)

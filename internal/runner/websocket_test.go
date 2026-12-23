@@ -305,7 +305,7 @@ func TestExecuteSourceStartsAfterSinkReady(t *testing.T) {
 	definition.Source = scenario.ComponentConfig{
 		Type: "websocket",
 		Params: map[string]any{
-			"url": "ws" + strings.TrimPrefix(upstream.URL, "http"),
+			"url": wsutil.URL(upstream),
 		},
 	}
 	execution := executeAsync(ctx, definition)
@@ -386,7 +386,7 @@ func TestExecuteDownstreamDisconnectWhileUpstreamIdle(t *testing.T) {
 	definition, url := webSocketSinkScenario(t, "")
 	definition.Source = scenario.ComponentConfig{
 		Type:   "websocket",
-		Params: map[string]any{"url": "ws" + strings.TrimPrefix(upstream.URL, "http")},
+		Params: map[string]any{"url": wsutil.URL(upstream)},
 	}
 	execution := executeAsync(ctx, definition)
 	conn, err := wsutil.DialWhenReady(ctx, url, nil)

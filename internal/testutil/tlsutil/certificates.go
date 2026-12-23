@@ -7,6 +7,7 @@ import (
 	"crypto/x509"
 	"math/big"
 	"net"
+	"net/http/httptest"
 	"testing"
 	"time"
 )
@@ -68,6 +69,13 @@ func NewCertificate(
 		PrivateKey:  private,
 		Leaf:        leaf,
 	}
+}
+
+// ServerRootCAs trusts the certificate of a local TLS test server.
+func ServerRootCAs(server *httptest.Server) *x509.CertPool {
+	roots := x509.NewCertPool()
+	roots.AddCert(server.Certificate())
+	return roots
 }
 
 func TrustPool(

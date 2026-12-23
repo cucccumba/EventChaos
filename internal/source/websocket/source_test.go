@@ -16,48 +16,21 @@ import (
 	ws "github.com/coder/websocket"
 
 	"github.com/cucccumba/eventchaos/internal/matcher"
+	"github.com/cucccumba/eventchaos/internal/testutil/wsutil"
 	transport "github.com/cucccumba/eventchaos/internal/transport/websocket"
 )
 
-func testEndpoint(t *testing.T) (context.Context, string, <-chan *ws.Conn) {
-	t.Helper()
-	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
-	t.Cleanup(cancel)
-	accepted := make(chan *ws.Conn, 1)
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		conn, err := ws.Accept(w, r, nil)
-		if err == nil {
-			accepted <- conn
-		}
-	}))
-	t.Cleanup(server.Close)
-	return ctx, "ws" + strings.TrimPrefix(server.URL, "http"), accepted
-}
-
 func newTestSource(t *testing.T, limit int64) (context.Context, *Source, *ws.Conn) {
 	t.Helper()
-	ctx, url, accepted := testEndpoint(t)
+	ctx, url, accepted := wsutil.NewEndpoint(t)
 	source, err := New(ctx, Options{SourceOptions: transport.SourceOptions{URL: url, MaxMessageSize: limit}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = source.Close() })
-	peer := <-accepted
+	peer := wsutil.WaitForConn(t, ctx, accepted)
 	t.Cleanup(func() { peer.CloseNow() })
 	return ctx, source, peer
-}
-
-func testConnections(t *testing.T) (context.Context, *ws.Conn, *ws.Conn) {
-	t.Helper()
-	ctx, url, accepted := testEndpoint(t)
-	conn, _, err := ws.Dial(ctx, url, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { conn.CloseNow() })
-	peer := <-accepted
-	t.Cleanup(func() { peer.CloseNow() })
-	return ctx, conn, peer
 }
 
 func TestSourceNext(t *testing.T) {
@@ -144,7 +117,7 @@ func TestSourcePongAndOverflowWhileConsumerPaused(t *testing.T) {
 }
 
 func TestReadBufferPayloadBudget(t *testing.T) {
-	ctx, url, accepted := testEndpoint(t)
+	ctx, url, accepted := wsutil.NewEndpoint(t)
 	source, err := New(ctx, Options{
 		SourceOptions: transport.SourceOptions{
 			URL: url, MaxMessageSize: 1024,
@@ -155,7 +128,7 @@ func TestReadBufferPayloadBudget(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer source.Close()
-	peer := <-accepted
+	peer := wsutil.WaitForConn(t, ctx, accepted)
 	defer peer.CloseNow()
 	closed := peer.CloseRead(ctx)
 
@@ -285,7 +258,7 @@ func TestSourceAuthentication(t *testing.T) {
 
 	source, err := New(ctx, Options{
 		SourceOptions: transport.SourceOptions{
-			URL:            "ws" + strings.TrimPrefix(server.URL, "http"),
+			URL:            wsutil.URL(server),
 			MaxMessageSize: 1024,
 		},
 		Headers: http.Header{
@@ -327,7 +300,7 @@ func TestSourceAuthenticationFailure(t *testing.T) {
 
 	source, err := New(ctx, Options{
 		SourceOptions: transport.SourceOptions{
-			URL:            "ws" + strings.TrimPrefix(server.URL, "http"),
+			URL:            wsutil.URL(server),
 			MaxMessageSize: 1024,
 		},
 		Headers: http.Header{
@@ -405,7 +378,7 @@ func TestSourceInitializationPreservesPendingEvents(t *testing.T) {
 
 	source, err := New(ctx, Options{
 		SourceOptions: transport.SourceOptions{
-			URL:            "ws" + strings.TrimPrefix(server.URL, "http"),
+			URL:            wsutil.URL(server),
 			MaxMessageSize: 1024,
 		},
 		Initialization: transport.InitializationOptions{
@@ -540,7 +513,7 @@ func TestInitializationJSONResponse(t *testing.T) {
 		{"rejection takes precedence", `{"type":"reply","status":"denied"}`, transport.ErrInitializationRejected},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			ctx, conn, peer := testConnections(t)
+			ctx, conn, peer := wsutil.NewPair(t)
 			opts := initializationOptions()
 			opts.Steps[0].SuccessMatcher = jsonResponseMatcher(t, matcher.JSONCondition{Path: "type", Expected: []byte(`"reply"`)})
 			opts.Steps[0].RejectMatcher = jsonResponseMatcher(t, matcher.JSONCondition{Path: "status", Expected: []byte(`"denied"`)})
@@ -603,7 +576,7 @@ func TestInitializationValidation(t *testing.T) {
 }
 
 func TestInitializationMultipleSteps(t *testing.T) {
-	ctx, conn, peer := testConnections(t)
+	ctx, conn, peer := wsutil.NewPair(t)
 	opts := initializationOptions()
 	second := transport.InitialMessage{Type: ws.MessageBinary, Payload: []byte("start")}
 	opts.Steps = append(opts.Steps, transport.InitializationStep{Message: second})
@@ -641,7 +614,7 @@ func TestInitializationMultipleSteps(t *testing.T) {
 }
 
 func TestInitializationWithoutMatcher(t *testing.T) {
-	ctx, conn, peer := testConnections(t)
+	ctx, conn, peer := wsutil.NewPair(t)
 	msg := transport.InitialMessage{Type: ws.MessageBinary, Payload: []byte{0xff}}
 	opts := transport.InitializationOptions{Steps: []transport.InitializationStep{{Message: msg}}}
 	pending, err := transport.Initialize(ctx, conn, opts)
@@ -655,7 +628,7 @@ func TestInitializationWithoutMatcher(t *testing.T) {
 }
 
 func TestInitializationTimeout(t *testing.T) {
-	ctx, conn, _ := testConnections(t)
+	ctx, conn, _ := wsutil.NewPair(t)
 	opts := initializationOptions()
 	opts.Steps[0].ResponseTimeout = 20 * time.Millisecond
 	_, err := transport.Initialize(ctx, conn, opts)
@@ -665,7 +638,7 @@ func TestInitializationTimeout(t *testing.T) {
 }
 
 func TestInitializationCancellation(t *testing.T) {
-	ctx, conn, peer := testConnections(t)
+	ctx, conn, peer := wsutil.NewPair(t)
 	initCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	done := make(chan error, 1)
@@ -684,7 +657,7 @@ func TestInitializationCancellation(t *testing.T) {
 
 func checkPendingLimit(t *testing.T, opts transport.InitializationOptions, wantError string) {
 	t.Helper()
-	ctx, conn, peer := testConnections(t)
+	ctx, conn, peer := wsutil.NewPair(t)
 	for _, payload := range []string{"ab", "cd", "ack"} {
 		if err := peer.Write(ctx, ws.MessageText, []byte(payload)); err != nil {
 			t.Fatal(err)
@@ -740,7 +713,7 @@ func TestSourceInitializationFailure(t *testing.T) {
 	defer server.Close()
 	opts := initializationOptions()
 	opts.MaxPendingBytes = 1
-	source, err := New(ctx, Options{SourceOptions: transport.SourceOptions{URL: "ws" + strings.TrimPrefix(server.URL, "http"), MaxMessageSize: 1024},
+	source, err := New(ctx, Options{SourceOptions: transport.SourceOptions{URL: wsutil.URL(server), MaxMessageSize: 1024},
 		Initialization: opts})
 	if source != nil {
 		defer source.conn.CloseNow()

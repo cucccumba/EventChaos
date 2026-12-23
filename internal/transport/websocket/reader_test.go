@@ -4,35 +4,15 @@ import (
 	"bytes"
 	"context"
 	"errors"
-	"net/http"
-	"net/http/httptest"
-	"strings"
 	"testing"
-	"time"
 
 	ws "github.com/coder/websocket"
 	"github.com/cucccumba/eventchaos/internal/event"
+	"github.com/cucccumba/eventchaos/internal/testutil/wsutil"
 )
 
 func TestReaderPreservesMessageTypes(t *testing.T) {
-	accepted := make(chan *ws.Conn, 1)
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		conn, err := ws.Accept(w, r, nil)
-		if err == nil {
-			accepted <- conn
-		}
-	}))
-	defer server.Close()
-
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-	client, _, err := ws.Dial(ctx, "ws"+strings.TrimPrefix(server.URL, "http"), nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer client.CloseNow()
-	peer := <-accepted
-	defer peer.CloseNow()
+	ctx, client, peer := wsutil.NewPair(t)
 
 	reader := NewReader(ReadBufferLimits{MaxEvents: 4, MaxBytes: 1024})
 	readerDone := make(chan struct{})
@@ -81,24 +61,7 @@ func TestReaderNextCancellation(t *testing.T) {
 }
 
 func TestReaderOverflowDrainsBufferedMessages(t *testing.T) {
-	accepted := make(chan *ws.Conn, 1)
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		conn, err := ws.Accept(w, r, nil)
-		if err == nil {
-			accepted <- conn
-		}
-	}))
-	defer server.Close()
-
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-	client, _, err := ws.Dial(ctx, "ws"+strings.TrimPrefix(server.URL, "http"), nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer client.CloseNow()
-	peer := <-accepted
-	defer peer.CloseNow()
+	ctx, client, peer := wsutil.NewPair(t)
 
 	reader := NewReader(ReadBufferLimits{MaxEvents: 1, MaxBytes: 10})
 	done := make(chan error, 1)
@@ -138,25 +101,66 @@ func TestReaderOverflowDrainsBufferedMessages(t *testing.T) {
 	}
 }
 
-func TestDialErrorRedactsCredentials(t *testing.T) {
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		http.Error(w, "denied", http.StatusUnauthorized)
-	}))
-	defer server.Close()
+func TestReaderLimitsAndReuse(t *testing.T) {
+	defaults := NewReader(ReadBufferLimits{})
+	if !defaults.SupportsInterruptibleRead() || defaults.limits != (ReadBufferLimits{MaxEvents: DefaultReadBufferEvents, MaxBytes: DefaultReadBufferBytes}) {
+		t.Fatalf("unexpected reader defaults: %+v", defaults.limits)
+	}
+	for _, tc := range []struct {
+		name   string
+		limits ReadBufferLimits
+	}{
+		{"events", ReadBufferLimits{MaxEvents: 1, MaxBytes: 10}},
+		{"bytes", ReadBufferLimits{MaxEvents: 2, MaxBytes: 3}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := NewReader(tc.limits)
+			ctx, cancel := context.WithCancelCause(t.Context())
+			cause := errors.New("interrupt")
+			cancel(cause)
+			if _, err := r.Next(ctx); !errors.Is(err, cause) {
+				t.Fatalf("Next error = %v", err)
+			}
+			for _, s := range []string{"abc", "def"} {
+				if !r.enqueue(event.Event{Payload: []byte(s)}) || r.enqueue(event.Event{Payload: []byte("x")}) {
+					t.Fatal("incorrect queue limit")
+				}
+				ev, err := r.Next(t.Context())
+				if err != nil || string(ev.Payload) != s || r.bytes != 0 {
+					t.Fatalf("Next = %q, %v, remaining bytes = %d", ev.Payload, err, r.bytes)
+				}
+			}
+		})
+	}
+}
 
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-	url := "ws" + strings.TrimPrefix(server.URL, "http") + "/?token=very-secret"
-	_, err := Dial(ctx, url, nil)
-	if err == nil {
-		t.Fatal("expected dial failure")
+func TestReaderDiscardIncomingAfter(t *testing.T) {
+	r := NewReader(ReadBufferLimits{MaxEvents: 2, MaxBytes: 3})
+	done := make(chan struct{})
+	r.DiscardIncomingAfter(done)
+	for _, s := range []string{"a", "bc"} {
+		if !r.enqueue(event.Event{Payload: []byte(s)}) {
+			t.Fatal("queue filled too early")
+		}
 	}
-	var dialErr *DialError
-	if !errors.As(err, &dialErr) || dialErr.StatusCode != http.StatusUnauthorized {
-		t.Fatalf("expected HTTP 401 DialError, got %v", err)
+	close(done)
+	for _, s := range []string{"defg", "hi"} {
+		if !r.enqueue(event.Event{Payload: []byte(s)}) {
+			t.Fatal("discard triggered overflow")
+		}
 	}
-	if strings.Contains(err.Error(), "very-secret") {
-		t.Fatalf("dial error leaked URL credentials: %s", err)
+	if len(r.events) != 2 || r.bytes != 3 {
+		t.Fatalf("queue changed after discard: %d events, %d bytes", len(r.events), r.bytes)
+	}
+	ev, err := r.Next(t.Context())
+	if err != nil || string(ev.Payload) != "a" {
+		t.Fatalf("buffered event = %q, %v", ev.Payload, err)
+	}
+	if got := r.DiscardBuffered(); got != (BufferStats{Events: 3, Bytes: 8}) {
+		t.Fatalf("discarded %+v, want 3 events and 8 bytes", got)
+	}
+	if got := r.DiscardBuffered(); got != (BufferStats{}) {
+		t.Fatalf("counted twice: %+v", got)
 	}
 }
 

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	ws "github.com/coder/websocket"
+	"github.com/cucccumba/eventchaos/internal/testutil/wsutil"
 )
 
 func assertMessage(
@@ -60,7 +61,7 @@ func newActiveProxyWithOptions(
 ) (*Proxy, *ws.Conn, *ws.Conn, <-chan error) {
 	t.Helper()
 
-	upstreamURL, accepted := newTestUpstream(t)
+	upstreamURL, accepted := wsutil.NewServer(t)
 
 	options := validOptions()
 	options.Upstream.URL = upstreamURL
@@ -100,13 +101,7 @@ func newActiveProxyWithOptions(
 		_ = client.CloseNow()
 	})
 
-	var peer *ws.Conn
-
-	select {
-	case peer = <-accepted:
-	case <-ctx.Done():
-		t.Fatal("upstream was not connected")
-	}
+	peer := wsutil.WaitForConn(t, ctx, accepted)
 
 	t.Cleanup(func() {
 		_ = peer.CloseNow()
@@ -135,7 +130,7 @@ func newActiveProxyWithOptions(
 }
 
 func TestProxyBidirectionalForwarding(t *testing.T) {
-	upstreamURL, accepted := newTestUpstream(t)
+	upstreamURL, accepted := wsutil.NewServer(t)
 
 	options := validOptions()
 	options.Upstream.URL = upstreamURL
@@ -171,13 +166,7 @@ func TestProxyBidirectionalForwarding(t *testing.T) {
 	}
 	defer client.CloseNow()
 
-	var peer *ws.Conn
-
-	select {
-	case peer = <-accepted:
-	case <-ctx.Done():
-		t.Fatal("upstream was not connected")
-	}
+	peer := wsutil.WaitForConn(t, ctx, accepted)
 	defer peer.CloseNow()
 
 	// Downstream -> Upstream

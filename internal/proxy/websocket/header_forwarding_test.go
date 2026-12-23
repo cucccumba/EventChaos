@@ -4,11 +4,11 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
-	"strings"
 	"testing"
 	"time"
 
 	ws "github.com/coder/websocket"
+	"github.com/cucccumba/eventchaos/internal/testutil/wsutil"
 )
 
 func TestProxyHeaderForwarding(t *testing.T) {
@@ -92,11 +92,7 @@ func TestProxyHeaderForwarding(t *testing.T) {
 
 			options := validOptions()
 
-			options.Upstream.URL = "ws" +
-				strings.TrimPrefix(
-					server.URL,
-					"http",
-				)
+			options.Upstream.URL = wsutil.URL(server)
 
 			options.Upstream.ForwardHeaders =
 				tt.allowlist
@@ -167,14 +163,7 @@ func TestProxyHeaderForwarding(t *testing.T) {
 				t.Fatal("unexpected cookie forwarding")
 			}
 
-			var peer *ws.Conn
-
-			select {
-			case peer = <-accepted:
-
-			case <-ctx.Done():
-				t.Fatal("upstream was not connected")
-			}
+			peer := wsutil.WaitForConn(t, ctx, accepted)
 			defer peer.CloseNow()
 
 			payload := []byte("forwarded-event")

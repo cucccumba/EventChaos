@@ -49,7 +49,7 @@ func TestCLIDialFailureRedactsToken(t *testing.T) {
 		conn.Close()
 	}))
 	defer server.Close()
-	t.Setenv("EVENTCHAOS_TEST_WS_URL", "ws"+strings.TrimPrefix(server.URL, "http")+"/events?token="+secret)
+	t.Setenv("EVENTCHAOS_TEST_WS_URL", wsutil.URL(server)+"/events?token="+secret)
 	path := webSocketScenarioFile(t, false, time.Second)
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
@@ -87,7 +87,7 @@ func TestCLIWebSocketScenario(t *testing.T) {
 
 	t.Setenv(
 		"EVENTCHAOS_TEST_WS_URL",
-		"ws"+strings.TrimPrefix(server.URL, "http"),
+		wsutil.URL(server),
 	)
 
 	path := webSocketScenarioFile(t, false, 2*time.Second)
@@ -303,7 +303,7 @@ func TestCLIWebSocketInitializationFailure(t *testing.T) {
 				}
 			}))
 			defer server.Close()
-			t.Setenv("EVENTCHAOS_TEST_WS_URL", "ws"+strings.TrimPrefix(server.URL, "http"))
+			t.Setenv("EVENTCHAOS_TEST_WS_URL", wsutil.URL(server))
 			path := webSocketScenarioFile(t, false, tc.timeout)
 			var output bytes.Buffer
 			err := runCLI(ctx, []string{"run", path}, &output, io.Discard)
@@ -354,7 +354,7 @@ func TestCLIWebSocketReconnect(t *testing.T) {
 		conn.Close(status, "")
 	}))
 	defer server.Close()
-	t.Setenv("EVENTCHAOS_TEST_WS_URL", "ws"+strings.TrimPrefix(server.URL, "http"))
+	t.Setenv("EVENTCHAOS_TEST_WS_URL", wsutil.URL(server))
 	path := webSocketScenarioFile(t, true, 2*time.Second)
 	var output bytes.Buffer
 	if err := runCLI(ctx, []string{"run", path}, &output, io.Discard); err != nil {
@@ -384,7 +384,7 @@ func TestWebSocketReconnectExhausted(t *testing.T) {
 	defer server.Close()
 	source, err := sourcews.New(ctx, sourcews.Options{
 		SourceOptions: transport.SourceOptions{
-			URL: "ws" + strings.TrimPrefix(server.URL, "http"), MaxMessageSize: 1024,
+			URL: wsutil.URL(server), MaxMessageSize: 1024,
 			Reconnect: transport.ReconnectOptions{
 				Enabled: true, InitialDelay: time.Millisecond, MaxDelay: time.Millisecond, MaxAttempts: 2,
 			},
@@ -430,7 +430,7 @@ func TestWebSocketCloseDuringNext(t *testing.T) {
 			defer server.Close()
 			source, err := sourcews.New(ctx, sourcews.Options{
 				SourceOptions: transport.SourceOptions{
-					URL: "ws" + strings.TrimPrefix(server.URL, "http"), MaxMessageSize: 1024,
+					URL: wsutil.URL(server), MaxMessageSize: 1024,
 					Reconnect: transport.ReconnectOptions{
 						Enabled: true, InitialDelay: time.Hour, MaxDelay: time.Hour,
 					},
@@ -490,7 +490,7 @@ func TestWebSocketConnectionTimeout(t *testing.T) {
 	defer server.Close()
 	source, err := sourcews.New(ctx, sourcews.Options{
 		SourceOptions: transport.SourceOptions{
-			URL: "ws" + strings.TrimPrefix(server.URL, "http"), MaxMessageSize: 1024,
+			URL: wsutil.URL(server), MaxMessageSize: 1024,
 			ConnectTimeout: 100 * time.Millisecond,
 		},
 	})
@@ -693,7 +693,7 @@ func TestCLIWebSocketRelay(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("TEST_UPSTREAM_URL", "ws"+strings.TrimPrefix(server.URL, "http"))
+	t.Setenv("TEST_UPSTREAM_URL", wsutil.URL(server))
 	t.Setenv("TEST_DOWNSTREAM_ADDRESS", address)
 
 	path := filepath.Join("..", "..", "examples", "scenarios", "websocket", "relay.yaml")

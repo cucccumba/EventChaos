@@ -11,6 +11,8 @@ import (
 
 	ws "github.com/coder/websocket"
 
+	"github.com/cucccumba/eventchaos/internal/testutil/tlsutil"
+	"github.com/cucccumba/eventchaos/internal/testutil/wsutil"
 	transport "github.com/cucccumba/eventchaos/internal/transport/websocket"
 )
 
@@ -130,11 +132,10 @@ func TestProxyCombinedSecurity(t *testing.T) {
 	options.Downstream.RequireSubprotocol = true
 
 	// Upstream TLS client configuration.
-	options.Upstream.URL = "wss" +
-		strings.TrimPrefix(server.URL, "https")
+	options.Upstream.URL = wsutil.URL(server)
 
 	options.Upstream.TLSConfig = &tls.Config{
-		RootCAs: testServerRootCAs(server),
+		RootCAs: tlsutil.ServerRootCAs(server),
 
 		Certificates: []tls.Certificate{
 			upstreamClientCert,
@@ -253,7 +254,7 @@ func TestProxyRejectsOversizedHeaders(t *testing.T) {
 	)
 	defer cancel()
 
-	upstreamURL, accepted := newTestUpstream(t)
+	upstreamURL, accepted := wsutil.NewServer(t)
 
 	options := validOptions()
 	options.Upstream.URL = upstreamURL

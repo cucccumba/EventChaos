@@ -6,8 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net/http"
-	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
@@ -15,6 +13,7 @@ import (
 	ws "github.com/coder/websocket"
 
 	"github.com/cucccumba/eventchaos/internal/scenario"
+	"github.com/cucccumba/eventchaos/internal/testutil/wsutil"
 )
 
 // MATCH-008-D-01 and MATCH-008-D-06.
@@ -72,18 +71,8 @@ sink: {type: stdout}
 
 // MATCH-008-D-03 through MATCH-008-D-05 and EC-MATCH-010-B.
 func TestRunProxyWhenIndependentSessions(t *testing.T) {
-	accepted := make(chan *ws.Conn, 1)
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		conn, err := ws.Accept(w, r, nil)
-		if err != nil {
-			t.Errorf("accept upstream: %v", err)
-			return
-		}
-		accepted <- conn
-	}))
-	defer server.Close()
-
-	t.Setenv("UPSTREAM_WS_URL", "ws"+strings.TrimPrefix(server.URL, "http"))
+	url, accepted := wsutil.NewServer(t)
+	t.Setenv("UPSTREAM_WS_URL", url)
 	t.Setenv("DOWNSTREAM_ADDRESS", "127.0.0.1:0")
 	definition, err := scenario.Load("../../examples/scenarios/websocket/proxy-conditional.yaml")
 	if err != nil {
@@ -125,13 +114,8 @@ func TestRunProxyWhenIndependentSessions(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer client.CloseNow()
-			var upstream *ws.Conn
-			select {
-			case upstream = <-accepted:
-				defer upstream.CloseNow()
-			case <-ctx.Done():
-				t.Fatal(ctx.Err())
-			}
+			upstream := wsutil.WaitForConn(t, ctx, accepted)
+			defer upstream.CloseNow()
 
 			checkDirection := func(from, to *ws.Conn, input []string, want ...string) {
 				t.Helper()

@@ -20,6 +20,7 @@ func TestFromEvent(t *testing.T) {
 		{"binary metadata", "binary", []byte{0xff}, ws.MessageText, ws.MessageBinary, false},
 		{"default type", "", []byte{0xff}, ws.MessageBinary, ws.MessageBinary, false},
 		{"invalid metadata", "unknown", nil, ws.MessageText, 0, true},
+		{"invalid default", "", nil, 0, 0, true},
 		{"invalid UTF-8", "text", []byte{0xff}, ws.MessageBinary, 0, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

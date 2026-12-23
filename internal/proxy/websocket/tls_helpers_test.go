@@ -7,6 +7,7 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"crypto/x509/pkix"
+	"github.com/cucccumba/eventchaos/internal/testutil/tlsutil"
 	"math/big"
 	"net/http"
 	"net/http/httptest"
@@ -126,8 +127,7 @@ func newTestServerCertificate(
 
 	certificate := server.TLS.Certificates[0]
 
-	roots := x509.NewCertPool()
-	roots.AddCert(server.Certificate())
+	roots := tlsutil.ServerRootCAs(server)
 
 	return certificate, roots
 }
