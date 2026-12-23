@@ -1,0 +1,26 @@
+version: 1
+name: conditional-proxy
+seed: 42
+
+proxy:
+  type: websocket
+  upstream:
+    url: "${UPSTREAM_WS_URL}"
+  downstream:
+    listen_address: "${DOWNSTREAM_ADDRESS:-127.0.0.1:8080}"
+
+  downstream_to_upstream:
+    transforms:
+      - type: duplicate
+        probability: 1
+        when:
+          type: payload
+          matcher: {type: exact, expected: request}
+
+  upstream_to_downstream:
+    transforms:
+      - type: drop
+        probability: 1
+        when:
+          type: payload
+          matcher: {type: exact, expected: response}

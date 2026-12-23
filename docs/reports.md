@@ -41,7 +41,10 @@ Existing report files are not overwritten.
         "reordered_events": 0,
         "delayed_events": 0,
         "apply_errors": 0,
-        "flush_errors": 0
+        "flush_errors": 0,
+        "conditional": false,
+        "matched_events": 0,
+        "skipped_events": 0
       }
     ]
   }
@@ -130,6 +133,10 @@ jq -e '(
 Execution reports include engine-level and per-transformer statistics.
 
 Transformer indices are zero-based and correspond to their positions in the scenario.
+
+Each transformer includes `conditional`, `matched_events` and `skipped_events`
+in streaming reports and in both proxy directions. See
+[transformer metrics](metrics.md#transformer-metrics) for counting rules.
 
 See [Execution Metrics](metrics.md) for metric definitions.
 

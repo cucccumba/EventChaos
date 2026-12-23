@@ -70,7 +70,7 @@ sink: {type: stdout}
 	}
 }
 
-// MATCH-008-D-03 through MATCH-008-D-05.
+// MATCH-008-D-03 through MATCH-008-D-05 and EC-MATCH-010-B.
 func TestRunProxyWhenIndependentSessions(t *testing.T) {
 	accepted := make(chan *ws.Conn, 1)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -83,28 +83,9 @@ func TestRunProxyWhenIndependentSessions(t *testing.T) {
 	}))
 	defer server.Close()
 
-	definition, err := scenario.Decode(strings.NewReader(fmt.Sprintf(`
-version: 1
-name: conditional-proxy
-proxy:
-  type: websocket
-  upstream: {url: %q}
-  downstream: {listen_address: "127.0.0.1:0"}
-  downstream_to_upstream:
-    transforms:
-      - type: duplicate
-        probability: 1
-        when:
-          type: payload
-          matcher: {type: exact, expected: request}
-  upstream_to_downstream:
-    transforms:
-      - type: drop
-        probability: 1
-        when:
-          type: payload
-          matcher: {type: exact, expected: response}
-`, "ws"+strings.TrimPrefix(server.URL, "http"))))
+	t.Setenv("UPSTREAM_WS_URL", "ws"+strings.TrimPrefix(server.URL, "http"))
+	t.Setenv("DOWNSTREAM_ADDRESS", "127.0.0.1:0")
+	definition, err := scenario.Load("../../examples/scenarios/websocket/proxy-conditional.yaml")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -152,9 +133,9 @@ proxy:
 				t.Fatal(ctx.Err())
 			}
 
-			checkDirection := func(from, to *ws.Conn, want ...string) {
+			checkDirection := func(from, to *ws.Conn, input []string, want ...string) {
 				t.Helper()
-				for _, msg := range []string{"request", "response", "end"} {
+				for _, msg := range input {
 					if err := from.Write(ctx, ws.MessageText, []byte(msg)); err != nil {
 						t.Fatal(err)
 					}
@@ -169,8 +150,10 @@ proxy:
 					}
 				}
 			}
-			checkDirection(client, upstream, "request", "request", "response", "end")
-			checkDirection(upstream, client, "request", "end")
+			checkDirection(client, upstream, []string{"request", "response", "end"},
+				"request", "request", "response", "end")
+			checkDirection(upstream, client, []string{"request", "response", "response", "ack", "end"},
+				"request", "ack", "end")
 
 			cancel()
 			execution := waitExecution(t, ctx, done)
@@ -181,12 +164,19 @@ proxy:
 			if stats == nil || !stats.SessionStarted {
 				t.Fatal("missing session stats")
 			}
-			forward := stats.DownstreamToUpstream.Stats.Transformers
-			reverse := stats.UpstreamToDownstream.Stats.Transformers
-			if len(forward) != 1 || forward[0].InputEvents != 1 || forward[0].AddedEvents != 1 {
+			forward := stats.DownstreamToUpstream.Stats
+			reverse := stats.UpstreamToDownstream.Stats
+			if forward.InputEvents != 3 || forward.PublishedEvents != 4 || len(forward.Transformers) != 1 ||
+				reverse.InputEvents != 5 || reverse.PublishedEvents != 3 || len(reverse.Transformers) != 1 {
+				t.Fatalf("unexpected direction stats: %+v", stats)
+			}
+			dup, drop := forward.Transformers[0], reverse.Transformers[0]
+			if !dup.Conditional || dup.MatchedEvents != 1 || dup.SkippedEvents != 2 ||
+				dup.InputEvents != 1 || dup.OutputEvents != 2 || dup.AddedEvents != 1 {
 				t.Fatalf("unexpected duplicate stats: %+v", forward)
 			}
-			if len(reverse) != 1 || reverse[0].InputEvents != 1 || reverse[0].RemovedEvents != 1 {
+			if !drop.Conditional || drop.MatchedEvents != 2 || drop.SkippedEvents != 3 ||
+				drop.InputEvents != 2 || drop.OutputEvents != 0 || drop.RemovedEvents != 2 {
 				t.Fatalf("unexpected drop stats: %+v", reverse)
 			}
 		})

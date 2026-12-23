@@ -38,8 +38,9 @@ execution reports.
 | `DelayedEvents` | Number of successfully completed non-zero event delays. |
 | `ApplyErrors` | Number of failed `Apply()` calls. |
 | `FlushErrors` | Number of failed `Flush()` and `FlushDue()` calls. |
-
-All operation metrics are cumulative counters except `BufferedEvents`, which represents the current buffer size.
+| `Conditional` | Whether this step has a `when` condition. |
+| `MatchedEvents` | Events satisfying this step's condition, including matches followed by an `Apply()` error. |
+| `SkippedEvents` | Events bypassing this step because its condition failed. |
 
 ## Example report
 
@@ -49,13 +50,11 @@ Seed: 42
 Input: 100
 Published: 110
 Duration: 6.241s
-duplicate: input=100, output=120, added=20, removed=0, buffered=0, reordered=0, delayed=0, apply_errors=0, flush_errors=0
-drop: input=120, output=110, added=0, removed=10, buffered=0, reordered=0, delayed=0, apply_errors=0, flush_errors=0
-reorder: input=110, output=110, added=0, removed=0, buffered=0, reordered=84, delayed=0, apply_errors=0, flush_errors=0
-sync-delay: input=110, output=110, added=0, removed=0, buffered=0, reordered=0, delayed=30, apply_errors=0, flush_errors=0
+[0] duplicate: input=100, output=120, added=20, removed=0, buffered=0, reordered=0, delayed=0, apply_errors=0, flush_errors=0, conditional=false, matched=0, skipped=0
+[1] drop: input=30, output=20, added=0, removed=10, buffered=0, reordered=0, delayed=0, apply_errors=0, flush_errors=0, conditional=true, matched=30, skipped=90
+[2] reorder: input=110, output=110, added=0, removed=0, buffered=0, reordered=84, delayed=0, apply_errors=0, flush_errors=0, conditional=false, matched=0, skipped=0
+[3] sync-delay: input=110, output=110, added=0, removed=0, buffered=0, reordered=0, delayed=30, apply_errors=0, flush_errors=0, conditional=false, matched=0, skipped=0
 ```
-
-The values above are illustrative.
 
 ## Metric consistency
 
