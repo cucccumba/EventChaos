@@ -313,6 +313,16 @@ func TestSinkIncomingMessageLimit(t *testing.T) {
 	if ws.CloseStatus(err) != ws.StatusMessageTooBig {
 		t.Fatalf("expected oversized message close, got %v", err)
 	}
+
+	// The peer can receive the close frame before the sink records the disconnect.
+	select {
+	case err := <-sink.ClientErrors():
+		if !errors.Is(err, ErrClientDisconnected) {
+			t.Fatalf("expected client disconnect, got %v", err)
+		}
+	case <-ctx.Done():
+		t.Fatalf("waiting for sink to detect disconnect: %v", ctx.Err())
+	}
 }
 
 func TestSinkConcurrentPublishAndClose(t *testing.T) {
