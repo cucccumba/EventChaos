@@ -75,6 +75,7 @@ func NewPipelineWithSteps(
 
 		stats[i].Name = step.Transformer.Name()
 		stats[i].Conditional = step.Matcher != nil
+		stats[i].Scheduled = step.Schedule != nil
 	}
 
 	return &Pipeline{
@@ -116,6 +117,12 @@ func (p *Pipeline) processFrom(
 		decision, err = p.evaluateSchedule(index, time.Now())
 		if err != nil {
 			return err
+		}
+
+		if decision.allowed {
+			stats.ScheduleAllowedEvents++
+		} else {
+			stats.ScheduleSkippedEvents++
 		}
 	}
 
@@ -331,6 +338,12 @@ func (p *Pipeline) Stats() []TransformerStats {
 	for i, step := range p.steps {
 		result[i].TransformerMetrics =
 			step.Transformer.Metrics()
+
+		if p.schedules != nil {
+			if s := p.schedules[i]; s != nil {
+				result[i].ScheduleState = s.State().String()
+			}
+		}
 	}
 
 	return result

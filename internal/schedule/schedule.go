@@ -10,6 +10,22 @@ const (
 	Expired
 )
 
+func (s State) String() string {
+	switch s {
+	case Pending:
+		return "pending"
+
+	case Active:
+		return "active"
+
+	case Expired:
+		return "expired"
+
+	default:
+		return "unknown"
+	}
+}
+
 type Schedule struct {
 	config Config
 	state  State

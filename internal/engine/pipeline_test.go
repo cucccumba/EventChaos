@@ -587,9 +587,17 @@ func TestPipelineSchedulePreservesMatcherStats(t *testing.T) {
 		[]string{"A", "A", "A", "B", "A", "A", "A"},
 	)
 	stats := p.Stats()[0]
-	if stats.MatchedEvents != 2 || stats.SkippedEvents != 1 ||
-		stats.InputEvents != 2 || stats.OutputEvents != 4 || stats.ApplyErrors != 0 {
-		t.Errorf("want 2 matched, 1 skipped, 2 inputs, 4 outputs and no apply errors, got %+v", stats)
+	want := TransformerStats{
+		Name: "duplicate", Scheduled: true, ScheduleState: "expired",
+		ScheduleAllowedEvents: 3, ScheduleSkippedEvents: 2,
+		Conditional: true, MatchedEvents: 2, SkippedEvents: 1,
+		InputEvents: 2, OutputEvents: 4,
+	}
+	if stats != want {
+		t.Errorf("stats = %+v, want %+v", stats, want)
+	}
+	if stats.ScheduleAllowedEvents != stats.MatchedEvents+stats.SkippedEvents {
+		t.Errorf("inconsistent schedule and matcher stats: %+v", stats)
 	}
 }
 

@@ -14,6 +14,161 @@ import (
 	"github.com/cucccumba/eventchaos/internal/transform/reorder"
 )
 
+func checkScheduleMetrics(t *testing.T, p *Pipeline, want ...TransformerStats) {
+	t.Helper()
+	if got := p.Stats(); !slices.Equal(got, want) {
+		t.Errorf("stats = %+v, want %+v", got, want)
+	}
+}
+
+func TestScheduleMetricsWithoutSchedule(t *testing.T) {
+	p := NewPipeline(duplicateTestStage())
+	checkPipelineOutput(t, p, []string{"A", "B"}, []string{"A", "A", "B", "B"})
+	checkScheduleMetrics(t, p, TransformerStats{
+		Name: "duplicate", InputEvents: 2, OutputEvents: 4,
+	})
+}
+
+func TestScheduleMetricsBeforeInitialization(t *testing.T) {
+	p, err := NewPipelineWithSteps(PipelineStep{
+		Transformer: duplicateTestStage(),
+		Schedule:    &schedule.Config{MaxEvents: 5},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	checkScheduleMetrics(t, p, TransformerStats{Name: "duplicate", Scheduled: true})
+}
+
+func TestScheduleMetricsPending(t *testing.T) {
+	p := newScheduledTestPipeline(t, PipelineStep{
+		Transformer: duplicateTestStage(),
+		Schedule:    &schedule.Config{StartAfterEvents: 10},
+	})
+	checkPipelineOutput(t, p, []string{"A", "B", "C"}, []string{"A", "B", "C"})
+	checkScheduleMetrics(t, p, TransformerStats{
+		Name: "duplicate", Scheduled: true, ScheduleState: "pending",
+		ScheduleSkippedEvents: 3,
+	})
+}
+
+func TestScheduleMetricsActive(t *testing.T) {
+	p := newScheduledTestPipeline(t, PipelineStep{
+		Transformer: duplicateTestStage(),
+		Schedule:    &schedule.Config{StartAfterEvents: 2, MaxEvents: 10},
+	})
+	checkPipelineOutput(t, p,
+		[]string{"A", "B", "C", "D"},
+		[]string{"A", "B", "C", "C", "D", "D"},
+	)
+	checkScheduleMetrics(t, p, TransformerStats{
+		Name: "duplicate", Scheduled: true, ScheduleState: "active",
+		ScheduleAllowedEvents: 2, ScheduleSkippedEvents: 2,
+		InputEvents: 2, OutputEvents: 4,
+	})
+}
+
+func TestScheduleMetricsExpired(t *testing.T) {
+	p := newScheduledTestPipeline(t, PipelineStep{
+		Transformer: duplicateTestStage(),
+		Schedule:    &schedule.Config{StartAfterEvents: 2, MaxEvents: 2},
+	})
+	checkPipelineOutput(t, p,
+		[]string{"A", "B", "C", "D", "E", "F"},
+		[]string{"A", "B", "C", "C", "D", "D", "E", "F"},
+	)
+	checkScheduleMetrics(t, p, TransformerStats{
+		Name: "duplicate", Scheduled: true, ScheduleState: "expired",
+		ScheduleAllowedEvents: 2, ScheduleSkippedEvents: 4,
+		InputEvents: 2, OutputEvents: 4,
+	})
+}
+
+func TestScheduleMetricsIndependentSteps(t *testing.T) {
+	p := newScheduledTestPipeline(t,
+		PipelineStep{
+			Transformer: duplicateTestStage(),
+			Schedule:    &schedule.Config{MaxEvents: 2},
+		},
+		PipelineStep{
+			Transformer: duplicateTestStage(),
+			Schedule:    &schedule.Config{StartAfterEvents: 3, MaxEvents: 2},
+		},
+	)
+	checkPipelineOutput(t, p,
+		[]string{"A", "B", "C", "D"},
+		[]string{"A", "A", "B", "B", "B", "C", "C", "D"},
+	)
+	checkScheduleMetrics(t, p,
+		TransformerStats{
+			Name: "duplicate", Scheduled: true, ScheduleState: "expired",
+			ScheduleAllowedEvents: 2, ScheduleSkippedEvents: 2,
+			InputEvents: 2, OutputEvents: 4,
+		},
+		TransformerStats{
+			Name: "duplicate", Scheduled: true, ScheduleState: "expired",
+			ScheduleAllowedEvents: 2, ScheduleSkippedEvents: 4,
+			InputEvents: 2, OutputEvents: 4,
+		},
+	)
+}
+
+func TestScheduleMetricsTimedExpiration(t *testing.T) {
+	startedAt := time.Unix(1000, 0)
+	p := newScheduledTestPipeline(t, PipelineStep{
+		Transformer: duplicateTestStage(),
+		Schedule:    &schedule.Config{Duration: time.Minute},
+	})
+	want := TransformerStats{Name: "duplicate", Scheduled: true, ScheduleState: "active"}
+	checkScheduleMetrics(t, p, want)
+	if err := p.FlushDue(t.Context(), startedAt.Add(time.Minute), unexpectedEmit(t)); err != nil {
+		t.Fatal(err)
+	}
+	want.ScheduleState = "expired"
+	checkScheduleMetrics(t, p, want)
+}
+
+func TestScheduleMetricsSnapshot(t *testing.T) {
+	p := newScheduledTestPipeline(t, PipelineStep{
+		Transformer: duplicateTestStage(),
+		Schedule:    &schedule.Config{MaxEvents: 1},
+	})
+	before := p.Stats()
+	checkPipelineOutput(t, p, []string{"A"}, []string{"A", "A"})
+	after := p.Stats()
+
+	initial := TransformerStats{Name: "duplicate", Scheduled: true, ScheduleState: "active"}
+	if before[0] != initial {
+		t.Errorf("previous snapshot changed: %+v", before)
+	}
+	want := TransformerStats{
+		Name: "duplicate", Scheduled: true, ScheduleState: "expired",
+		ScheduleAllowedEvents: 1, InputEvents: 1, OutputEvents: 2,
+	}
+	if after[0] != want {
+		t.Errorf("current snapshot = %+v, want %+v", after[0], want)
+	}
+	after[0].ScheduleState = "modified"
+	after[0].ScheduleAllowedEvents = 999
+	checkScheduleMetrics(t, p, want)
+}
+
+func TestScheduleMetricsDoNotAdvanceSchedule(t *testing.T) {
+	p := newScheduledTestPipeline(t, PipelineStep{
+		Transformer: duplicateTestStage(),
+		Schedule:    &schedule.Config{StartAfter: time.Second, Duration: time.Second},
+	})
+	// The window is already in the past, but reading stats must not advance it.
+	for range 3 {
+		checkScheduleMetrics(t, p, TransformerStats{
+			Name: "duplicate", Scheduled: true, ScheduleState: "pending",
+		})
+	}
+	if got := p.schedules[0].State(); got != schedule.Pending {
+		t.Errorf("Stats changed schedule state to %v", got)
+	}
+}
+
 func TestPipelineNextFlushAtScheduleOnly(t *testing.T) {
 	startedAt := time.Unix(1000, 0)
 	p := newScheduledTestPipeline(t, PipelineStep{
@@ -808,7 +963,8 @@ func TestScheduledFlushDueWithoutEvents(t *testing.T) {
 	if got := p.schedules[0].State(); got != schedule.Expired {
 		t.Errorf("state = %v, want Expired", got)
 	}
-	if got := p.Stats()[0]; got != (TransformerStats{Name: "reorder"}) {
+	want := TransformerStats{Name: "reorder", Scheduled: true, ScheduleState: "expired"}
+	if got := p.Stats()[0]; got != want {
 		t.Errorf("expected zero counters, got %+v", got)
 	}
 	checkNextFlushAt(t, p, time.Time{}, false)
@@ -822,7 +978,10 @@ func TestScheduledFlushDueError(t *testing.T) {
 	})
 	deadline := time.Unix(1000, 0).Add(time.Minute)
 	err := p.FlushDue(t.Context(), deadline, unexpectedEmit(t))
-	checkScheduledFailure(t, p, err, failure, TransformerStats{Name: "buffered", FlushErrors: 1})
+	checkScheduledFailure(t, p, err, failure, TransformerStats{
+		Name: "buffered", FlushErrors: 1,
+		Scheduled: true, ScheduleState: "expired",
+	})
 	checkNextFlushAt(t, p, time.Time{}, false)
 }
 
@@ -904,7 +1063,14 @@ func TestScheduledApplyErrorPreventsFlush(t *testing.T) {
 	})
 	err := p.Process(t.Context(), event.Event{ID: "A"}, unexpectedEmit(t))
 	checkScheduledFailure(t, p, err, failure,
-		TransformerStats{Name: "failing", InputEvents: 1, ApplyErrors: 1},
+		TransformerStats{
+			Name:                  "failing",
+			InputEvents:           1,
+			ApplyErrors:           1,
+			Scheduled:             true,
+			ScheduleState:         "expired",
+			ScheduleAllowedEvents: 1,
+		},
 	)
 }
 
@@ -916,7 +1082,10 @@ func TestScheduledFlushError(t *testing.T) {
 	})
 	err := p.Process(t.Context(), event.Event{ID: "A"}, unexpectedEmit(t))
 	checkScheduledFailure(t, p, err, failure,
-		TransformerStats{Name: "buffered", InputEvents: 1, FlushErrors: 1},
+		TransformerStats{
+			Name: "buffered", InputEvents: 1, FlushErrors: 1,
+			Scheduled: true, ScheduleState: "expired", ScheduleAllowedEvents: 1,
+		},
 	)
 	if !strings.Contains(err.Error(), "flush transformer 0 (buffered)") {
 		t.Errorf("missing flush stage index or name in %q", err)
@@ -938,6 +1107,7 @@ func TestScheduledFlushErrorPreventsBypass(t *testing.T) {
 	checkScheduledFailure(t, p, err, failure, TransformerStats{
 		Name: "buffered", Conditional: true, MatchedEvents: 1, SkippedEvents: 1,
 		InputEvents: 1, FlushErrors: 1,
+		Scheduled: true, ScheduleState: "expired", ScheduleAllowedEvents: 2,
 	})
 }
 
@@ -960,7 +1130,10 @@ func TestScheduledFlushEmitError(t *testing.T) {
 		t.Errorf("emit called %d times, want 1", calls)
 	}
 	checkScheduledFailure(t, p, err, failure,
-		TransformerStats{Name: "buffered", InputEvents: 1, OutputEvents: 3},
+		TransformerStats{
+			Name: "buffered", InputEvents: 1, OutputEvents: 3,
+			Scheduled: true, ScheduleState: "expired", ScheduleAllowedEvents: 1,
+		},
 	)
 }
 
@@ -987,7 +1160,10 @@ func TestScheduledFlushDownstreamError(t *testing.T) {
 		t.Errorf("downstream Apply called %d times, want 1", calls)
 	}
 	checkScheduledFailure(t, p, err, failure,
-		TransformerStats{Name: "buffered", InputEvents: 1, OutputEvents: 3},
+		TransformerStats{
+			Name: "buffered", InputEvents: 1, OutputEvents: 3,
+			Scheduled: true, ScheduleState: "expired", ScheduleAllowedEvents: 1,
+		},
 		TransformerStats{Name: "failing", InputEvents: 1, ApplyErrors: 1},
 	)
 }
@@ -1013,7 +1189,10 @@ func TestScheduledFlushCancellation(t *testing.T) {
 	})
 	err := p.Process(ctx, event.Event{ID: "A"}, unexpectedEmit(t))
 	checkScheduledFailure(t, p, err, failure,
-		TransformerStats{Name: "cancelling", InputEvents: 1},
+		TransformerStats{
+			Name: "cancelling", InputEvents: 1,
+			Scheduled: true, ScheduleState: "expired", ScheduleAllowedEvents: 1,
+		},
 	)
 }
 
@@ -1041,7 +1220,10 @@ func TestScheduledDownstreamErrorPreventsFlush(t *testing.T) {
 	)
 	err := p.Process(t.Context(), event.Event{ID: "A"}, unexpectedEmit(t))
 	checkScheduledFailure(t, p, err, failure,
-		TransformerStats{Name: "first", InputEvents: 1, OutputEvents: 1},
+		TransformerStats{
+			Name: "first", InputEvents: 1, OutputEvents: 1,
+			Scheduled: true, ScheduleState: "expired", ScheduleAllowedEvents: 1,
+		},
 		TransformerStats{Name: "failing", InputEvents: 1, ApplyErrors: 1},
 	)
 }

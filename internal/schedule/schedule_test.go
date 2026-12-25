@@ -285,3 +285,28 @@ func TestScheduleTimeStartWithMaxEvents(t *testing.T) {
 		{12 * time.Second, false, Expired},
 	})
 }
+
+func TestStateString(t *testing.T) {
+	tests := []struct {
+		state State
+		want  string
+	}{
+		{Pending, "pending"},
+		{Active, "active"},
+		{Expired, "expired"},
+		{State(255), "unknown"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.want, func(t *testing.T) {
+			if got := tt.state.String(); got != tt.want {
+				t.Errorf(
+					"State(%d).String() = %q, want %q",
+					tt.state,
+					got,
+					tt.want,
+				)
+			}
+		})
+	}
+}
