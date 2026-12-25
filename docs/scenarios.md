@@ -237,6 +237,70 @@ The same transformer type may appear multiple times. Each instance maintains ind
 
 See [Transformers](transformers.md) for detailed behavior and constraints.
 
+### Conditional Event Matching
+
+All transformers support an optional `when` condition
+that restricts which events are eligible for transformation.
+
+```yaml
+transforms:
+  - type: duplicate
+    probability: 1.0
+    when:
+      type: payload
+      matcher:
+        type: json
+        match:
+          - path: $.type
+            expected: ORDER_CREATED
+```
+
+Events that do not satisfy the condition pass through
+the transformer unchanged.
+
+See [Conditional Event Matching](matching.md) for supported
+matchers and configuration options.
+
+### Fault Schedules
+
+All transformers support an optional `schedule` block
+that controls activation and expiration.
+
+```yaml
+transforms:
+  - type: drop
+    probability: 0.5
+    schedule:
+      start_after: 30s
+      duration: 1m
+```
+
+| Parameter | Type | Default | Description |
+|---|---|---|---|
+| `start_after_events` | Integer | `0` | Events to skip before activation |
+| `start_after` | Duration | `0s` | Time to wait before activation |
+| `max_events` | Integer | `0` | Maximum number of admitted events |
+| `duration` | Duration | `0s` | Maximum active window duration |
+
+`start_after` and `start_after_events` are mutually
+exclusive when positive.
+
+When both `duration` and `max_events` are configured,
+the first limit reached expires the schedule.
+
+Schedules can be combined with conditional matching.
+For each incoming event, the transformer evaluates:
+
+1. Schedule eligibility.
+2. Conditional matching.
+3. Transformation logic.
+
+Events admitted by the schedule consume its event budget
+even when the condition does not match.
+
+See [Fault Schedules](fault-schedules.md) for lifecycle
+details and additional examples.
+
 ## Environment Variable Substitution
 
 Scenario values may reference environment variables:
@@ -277,11 +341,22 @@ The `validate` command checks the configuration without opening external resourc
 
 ## Reproducibility
 
-A scenario with the same seed, transformer configuration, and input event sequence produces reproducible transformation decisions.
+A fixed seed produces reproducible random decisions for
+an identical sequence of transformer inputs.
 
-Changing transformer order may change the derived random seeds.
+Event-based schedules are deterministic when each pipeline
+stage receives the same sequence of events.
 
-Execution duration and external transport behavior are not guaranteed to be deterministic.
+Time-based schedules depend on execution speed, event
+arrival times, and system load. Identical seeds do not
+guarantee that the same events will fall within an active
+time window.
+
+For reproducible fault injection against recorded streams,
+prefer event-based schedules and a fixed seed.
+
+Execution duration and external transport behavior are
+not guaranteed to be deterministic.
 
 ## Execution Reports
 

@@ -1,0 +1,25 @@
+version: 1
+name: scheduled-duplicate
+description: Duplicate selected order events within a specific event range
+seed: 42
+
+source:
+  type: jsonl
+  path: examples/events.jsonl
+
+transforms:
+  - type: duplicate
+    probability: 1.0
+    schedule:
+      start_after_events: 1
+      max_events: 3
+    when:
+      type: payload
+      matcher:
+        type: json
+        match:
+          - path: $.type
+            expected: ORDER_CREATED
+
+sink:
+  type: stdout
