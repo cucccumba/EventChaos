@@ -333,6 +333,225 @@ func TestScheduleProxyBidirectional(t *testing.T) {
 	}
 }
 
+const timedNotificationSchedule = `
+        schedule:
+          start_after: 500ms
+          duration: 1s` + notificationWhen
+
+func (p *scheduleProxyTest) sendTimedPair(t *testing.T, ticker *time.Ticker, id int) (string, time.Time) {
+	t.Helper()
+	if id > 1 {
+		select {
+		case <-ticker.C:
+		case <-p.ctx.Done():
+			t.Fatalf("waiting to send pair %d: %v", id, p.ctx.Err())
+		}
+	}
+	n := notificationMessage(id)
+	sent := time.Now()
+	p.send(t, p.upstream, n, pongMessage)
+	return n, sent
+}
+
+func checkTimedNotificationStats(t *testing.T, stats engine.Stats, total, published uint64) engine.TransformerStats {
+	t.Helper()
+	checkScheduledStats(t, stats, total*2, published, 1)
+	tr := stats.Transformers[0]
+	// The notification and its pong can land on opposite sides of a deadline.
+	if !tr.Scheduled || tr.ScheduleState != "expired" ||
+		tr.ScheduleAllowedEvents+tr.ScheduleSkippedEvents != total*2 ||
+		!tr.Conditional || tr.MatchedEvents+tr.SkippedEvents != tr.ScheduleAllowedEvents ||
+		tr.InputEvents != tr.MatchedEvents {
+		t.Errorf("inconsistent schedule and matcher stats: %+v", tr)
+	}
+	return tr
+}
+
+func TestScheduleProxyTimedDropRecovery(t *testing.T) {
+	p := startScheduleProxy(t, `
+  upstream_to_downstream:
+    transforms:
+      - type: drop
+        probability: 1`+timedNotificationSchedule)
+
+	ticker := time.NewTicker(50 * time.Millisecond)
+	defer ticker.Stop()
+	var warmup, dropped, recovered uint64
+	for id := 1; recovered < 3; id++ {
+		n, _ := p.sendTimedPair(t, ticker, id)
+		switch first := p.receive(t, p.client, 1)[0]; first {
+		case n:
+			p.expect(t, p.client, pongMessage)
+			if dropped == 0 {
+				warmup++
+			} else {
+				recovered++
+			}
+		case pongMessage:
+			if recovered > 0 {
+				t.Fatalf("notification %d dropped after recovery", id)
+			}
+			dropped++
+		default:
+			t.Fatalf("unexpected message for pair %d: %q", id, first)
+		}
+	}
+	if warmup == 0 || dropped == 0 || recovered != 3 {
+		t.Fatalf("warmup=%d dropped=%d recovered=%d", warmup, dropped, recovered)
+	}
+
+	stats := p.stop(t).ProxyStats.UpstreamToDownstream.Stats
+	total := warmup + dropped + recovered
+	tr := checkTimedNotificationStats(t, stats, total, total*2-dropped)
+	if tr.MatchedEvents != dropped || tr.OutputEvents != 0 || tr.RemovedEvents != dropped {
+		t.Errorf("observed %d drops, got %+v", dropped, tr)
+	}
+}
+
+func TestScheduleProxyTimedDuplicateRecovery(t *testing.T) {
+	p := startScheduleProxy(t, `
+  upstream_to_downstream:
+    transforms:
+      - type: duplicate
+        probability: 1`+timedNotificationSchedule)
+
+	ticker := time.NewTicker(50 * time.Millisecond)
+	defer ticker.Stop()
+	var warmup, duplicated, recovered uint64
+	for id := 1; recovered < 3; id++ {
+		n, _ := p.sendTimedPair(t, ticker, id)
+		p.expect(t, p.client, n)
+		switch second := p.receive(t, p.client, 1)[0]; second {
+		case pongMessage:
+			if duplicated == 0 {
+				warmup++
+			} else {
+				recovered++
+			}
+		case n:
+			if recovered > 0 {
+				t.Fatalf("notification %d duplicated after recovery", id)
+			}
+			p.expect(t, p.client, pongMessage)
+			duplicated++
+		default:
+			t.Fatalf("unexpected message for pair %d: %q", id, second)
+		}
+	}
+	if warmup == 0 || duplicated == 0 || recovered != 3 {
+		t.Fatalf("warmup=%d duplicated=%d recovered=%d", warmup, duplicated, recovered)
+	}
+
+	stats := p.stop(t).ProxyStats.UpstreamToDownstream.Stats
+	total := warmup + duplicated + recovered
+	tr := checkTimedNotificationStats(t, stats, total, total*2+duplicated)
+	if tr.MatchedEvents != duplicated || tr.OutputEvents != 2*duplicated || tr.AddedEvents != duplicated {
+		t.Errorf("observed %d duplicates, got %+v", duplicated, tr)
+	}
+}
+
+func TestScheduleProxyTimedReorderRecovery(t *testing.T) {
+	p := startScheduleProxy(t, `
+  upstream_to_downstream:
+    transforms:
+      - type: reorder
+        window: 100`+timedNotificationSchedule)
+
+	ticker := time.NewTicker(50 * time.Millisecond)
+	defer ticker.Stop()
+	var warmup, total uint64
+	var buffered []string
+	for {
+		total++
+		n, _ := p.sendTimedPair(t, ticker, int(total))
+		first := p.receive(t, p.client, 1)[0]
+		if first == pongMessage {
+			buffered = append(buffered, n)
+			continue
+		}
+		if len(buffered) == 0 {
+			if first != n {
+				t.Fatalf("got %q, want %q", first, n)
+			}
+			p.expect(t, p.client, pongMessage)
+			warmup++
+			continue
+		}
+
+		// Expiration can flush the current notification along with the previous ones.
+		got := append([]string{first}, p.receive(t, p.client, len(buffered))...)
+		p.expect(t, p.client, pongMessage)
+		want := append(slices.Clone(buffered), n)
+		slices.Sort(got)
+		slices.Sort(want)
+		if !slices.Equal(got, want) {
+			t.Fatalf("at expiration got %v, want %v", got, want)
+		}
+		break
+	}
+	for range 3 {
+		total++
+		n, _ := p.sendTimedPair(t, ticker, int(total))
+		p.expect(t, p.client, n, pongMessage)
+	}
+	if warmup == 0 || len(buffered) == 0 {
+		t.Fatalf("warmup=%d buffered=%d", warmup, len(buffered))
+	}
+
+	stats := p.stop(t).ProxyStats.UpstreamToDownstream.Stats
+	tr := checkTimedNotificationStats(t, stats, total, total*2)
+	count := uint64(len(buffered))
+	if (tr.InputEvents != count && tr.InputEvents != count+1) ||
+		tr.OutputEvents != tr.InputEvents || tr.BufferedEvents != 0 || tr.FlushErrors != 0 {
+		t.Errorf("observed %d buffered notifications before expiration, got %+v", count, tr)
+	}
+}
+
+func TestScheduleProxyTimedSyncDelayRecovery(t *testing.T) {
+	earliestStart := time.Now()
+	p := startScheduleProxy(t, `
+  upstream_to_downstream:
+    transforms:
+      - type: sync_delay
+        probability: 1
+        min_delay: 25ms
+        max_delay: 25ms`+timedNotificationSchedule)
+
+	ticker := time.NewTicker(50 * time.Millisecond)
+	defer ticker.Stop()
+	// The engine starts between proxy setup and receipt of the first pong.
+	// Count only pairs known to fall entirely within one phase.
+	var latestStart time.Time
+	var warmup, active, recovered, total uint64
+	for id := 1; recovered < 3; id++ {
+		n, sent := p.sendTimedPair(t, ticker, id)
+		p.expect(t, p.client, n, pongMessage)
+		total++
+		received := time.Now()
+		if id == 1 {
+			latestStart = received
+		}
+		switch {
+		case received.Before(earliestStart.Add(500 * time.Millisecond)):
+			warmup++
+		case sent.After(latestStart.Add(1500 * time.Millisecond)):
+			recovered++
+		case sent.After(latestStart.Add(500*time.Millisecond)) && received.Before(earliestStart.Add(1500*time.Millisecond)):
+			active++
+		}
+	}
+	if warmup == 0 || active == 0 {
+		t.Fatalf("warmup=%d active=%d recovered=%d", warmup, active, recovered)
+	}
+
+	stats := p.stop(t).ProxyStats.UpstreamToDownstream.Stats
+	tr := checkTimedNotificationStats(t, stats, total, total*2)
+	if tr.DelayedEvents < active || tr.DelayedEvents > total-warmup-recovered ||
+		tr.DelayedEvents != tr.InputEvents || tr.OutputEvents != tr.InputEvents {
+		t.Errorf("warmup=%d active=%d recovered=%d, unexpected delay stats: %+v", warmup, active, recovered, tr)
+	}
+}
+
 func (p *scheduleProxyTest) expectReordered(t *testing.T, conn *ws.Conn, want ...string) {
 	t.Helper()
 	got := p.receive(t, conn, len(want))
