@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"time"
 
 	"github.com/cucccumba/eventchaos/internal/engine"
 	"github.com/cucccumba/eventchaos/internal/factory"
@@ -17,6 +18,7 @@ func executeStreaming(
 	output io.Writer,
 	result Result,
 ) (_ Result, err error) {
+	started := time.Now()
 	durationLimit := fmt.Errorf("scenario execution duration limit reached: %w", context.DeadlineExceeded)
 	if cfg.MaxDuration > 0 {
 		var cancel context.CancelFunc
@@ -32,19 +34,24 @@ func executeStreaming(
 		return result, err
 	}
 
+	setupFailed := func(err error) (Result, error) {
+		result.InitializationDuration = time.Since(started)
+		return finish(err)
+	}
+
 	steps, err := factory.BuildPipelineSteps(
 		cfg.Transforms,
 		cfg.Seed,
 	)
 	if err != nil {
-		return result, err
+		return setupFailed(err)
 	}
 
 	pipeline, err := engine.NewPipelineWithSteps(
 		steps...,
 	)
 	if err != nil {
-		return result, err
+		return setupFailed(err)
 	}
 
 	sink, closeSink, err := factory.BuildSink(
@@ -53,7 +60,7 @@ func executeStreaming(
 		output,
 	)
 	if err != nil {
-		return finish(fmt.Errorf(
+		return setupFailed(fmt.Errorf(
 			"build sink: %w",
 			err,
 		))
@@ -68,7 +75,7 @@ func executeStreaming(
 	}()
 
 	if err := waitForSink(ctx, sink); err != nil {
-		return finish(fmt.Errorf(
+		return setupFailed(fmt.Errorf(
 			"wait for sink readiness: %w",
 			err,
 		))
@@ -95,7 +102,7 @@ func executeStreaming(
 		cfg.Source,
 	)
 	if err != nil {
-		return finish(fmt.Errorf(
+		return setupFailed(fmt.Errorf(
 			"build source: %w",
 			err,
 		))
@@ -119,6 +126,7 @@ func executeStreaming(
 		MaxInputEvents:     cfg.MaxInputEvents,
 		MaxPublishedEvents: cfg.MaxPublishedEvents,
 	}
+	result.InitializationDuration = time.Since(started)
 	result.Stats, err = executor.RunWithLimits(ctx, limits)
 	return finish(err)
 }

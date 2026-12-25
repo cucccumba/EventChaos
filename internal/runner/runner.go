@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"time"
 
 	"github.com/cucccumba/eventchaos/internal/scenario"
 )
@@ -122,16 +123,15 @@ func ExecuteWithOptions(
 		return result, err
 	}
 
+	started := time.Now()
+	var err error
 	if result.Mode == ModeProxy {
-		return executeProxy(ctx, cfg, result, options)
+		result, err = executeProxy(ctx, cfg, result, options)
+	} else {
+		result, err = executeStreaming(ctx, cfg, output, result)
 	}
-
-	return executeStreaming(
-		ctx,
-		cfg,
-		output,
-		result,
-	)
+	result.TotalDuration = time.Since(started)
+	return result, err
 }
 
 func executionError(ctx context.Context, err error) error {

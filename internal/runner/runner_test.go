@@ -802,6 +802,9 @@ func TestRunStreamingMaxDuration(t *testing.T) {
 		if result.Stats.TerminationReason != engine.MaxDuration {
 			t.Fatalf("termination reason = %q, want %q", result.Stats.TerminationReason, engine.MaxDuration)
 		}
+		if result.TotalDuration != maxDuration || result.Stats.Duration != maxDuration || result.InitializationDuration != 0 {
+			t.Fatalf("unexpected timing during processing: %+v", result)
+		}
 		if result.Stats.InputEvents != 1 || result.Stats.PublishedEvents != 0 {
 			t.Fatalf("processed %d input events and published %d, want 1 input and 0 published",
 				result.Stats.InputEvents, result.Stats.PublishedEvents)
@@ -829,6 +832,9 @@ func TestRunStreamingMaxDurationWhileWaitingForSink(t *testing.T) {
 	}
 	if result.Stats.TerminationReason != engine.MaxDuration || result.Stats.InputEvents != 0 {
 		t.Fatalf("unexpected stats while waiting for sink: %+v", result.Stats)
+	}
+	if result.InitializationDuration < maxDuration || result.TotalDuration < result.InitializationDuration || result.Stats.Duration != 0 {
+		t.Fatalf("unexpected timing while waiting for sink: %+v", result)
 	}
 }
 

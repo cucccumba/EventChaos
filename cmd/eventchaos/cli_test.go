@@ -7,6 +7,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -302,6 +304,9 @@ sink:
 		"Seed: 42",
 		"Input: 2",
 		"Published: 4",
+		"Total duration: ",
+		"Processing duration: ",
+		"Termination: source_exhausted",
 		"[0] duplicate:",
 	} {
 		if !strings.Contains(report, value) {
@@ -408,10 +413,14 @@ func runSuccessfulScenario(t *testing.T, ctx context.Context, scenario string, s
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "report.json")
 	args := []string{"run", writeScenarioFile(t, scenario), "--report", path}
-	if err := runCLI(ctx, args, stdout, io.Discard); err != nil {
+	var diagnostics bytes.Buffer
+	if err := runCLI(ctx, args, stdout, &diagnostics); err != nil {
 		t.Fatal(err)
 	}
 	got := readExecutionReport(t, path)
+	if got.Stats != nil && !strings.Contains(diagnostics.String(), "Termination: "+wantReason+"\n") {
+		t.Errorf("expected termination %q in %s", wantReason, diagnostics.String())
+	}
 	if got.Status != report.StatusSuccess || got.Error != nil {
 		t.Fatalf("expected successful execution, got status %q and error %+v", got.Status, got.Error)
 	}
@@ -513,6 +522,47 @@ sink:
 	}
 }
 
+func TestCLIStreamingDurationDuringHandshake(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	server := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		// Leave the WebSocket upgrade pending until the scenario deadline.
+		select {
+		case <-r.Context().Done():
+		case <-ctx.Done():
+		}
+	}))
+	defer server.Close()
+	defer cancel()
+
+	scenario := fmt.Sprintf(`version: 1
+name: check
+limits: {max_duration: 150ms}
+source: {type: websocket, url: %q}
+sink: {type: stdout}
+`, "ws"+strings.TrimPrefix(server.URL, "http")+"/")
+	path := filepath.Join(t.TempDir(), "report.json")
+	args := []string{"run", writeScenarioFile(t, scenario), "--report", path}
+	var diagnostics bytes.Buffer
+	if err := runCLI(ctx, args, io.Discard, &diagnostics); err != nil {
+		t.Fatal(err)
+	}
+	text := diagnostics.String()
+	if !strings.Contains(text, "Input: 0\nPublished: 0\n") ||
+		!strings.Contains(text, "Processing duration: 0s\nTermination: max_duration\n") {
+		t.Fatalf("unexpected streaming report:\n%s", text)
+	}
+	_, after, _ := strings.Cut(text, "Total duration: ")
+	line, _, _ := strings.Cut(after, "\n")
+	total, err := time.ParseDuration(line)
+	if err != nil || total < 150*time.Millisecond {
+		t.Fatalf("unexpected total duration %q: %v", line, err)
+	}
+	got := readExecutionReport(t, path)
+	if got.DurationMs != total.Milliseconds() || got.TerminationReason != "max_duration" || got.Status != report.StatusSuccess {
+		t.Fatalf("inconsistent reports: %+v\n%s", got, text)
+	}
+}
+
 func TestCLIProxyDurationLimit(t *testing.T) {
 	const scenario = `version: 1
 name: proxy-duration-limit-test
@@ -587,9 +637,13 @@ transforms:
 		}
 		path := filepath.Join(t.TempDir(), "report.json")
 		args := []string{"run", writeScenarioFile(t, scenario), "--report", path}
-		err := runCLI(context.Background(), args, io.Discard, io.Discard)
+		var diagnostics bytes.Buffer
+		err := runCLI(context.Background(), args, io.Discard, &diagnostics)
 		if err == nil || !strings.Contains(err.Error(), "invalid JSON at line 2") {
 			t.Fatalf("unexpected execution error: %v", err)
+		}
+		if !strings.Contains(diagnostics.String(), "Termination: error\n") {
+			t.Fatalf("unexpected failure report: %s", diagnostics.String())
 		}
 		got := readExecutionReport(t, path)
 		if got.TerminationReason != "error" {

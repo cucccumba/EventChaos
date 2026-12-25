@@ -1,6 +1,8 @@
 package runner
 
 import (
+	"time"
+
 	"github.com/cucccumba/eventchaos/internal/engine"
 	"github.com/cucccumba/eventchaos/internal/proxy"
 )
@@ -18,7 +20,9 @@ type Result struct {
 	ScenarioName string
 	Seed         int64
 
-	Stats engine.Stats
+	TotalDuration          time.Duration
+	InitializationDuration time.Duration
+	Stats                  engine.Stats
 
 	ProxyStats *proxy.Stats
 }

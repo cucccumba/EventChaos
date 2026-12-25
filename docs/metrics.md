@@ -42,14 +42,24 @@ execution reports.
 | `MatchedEvents` | Events satisfying this step's condition, including matches followed by an `Apply()` error. |
 | `SkippedEvents` | Events bypassing this step because its condition failed. |
 
-## Example report
+## Streaming report
+
+`Total duration` covers the full run from configuration loading through
+resource cleanup. `Processing duration` measures time in the engine.
+`Termination` uses the same [termination reasons](reports.md) as the JSON report.
+
+If `max_duration` expires while connecting to a source or waiting for a sink,
+the run succeeds with `Termination: max_duration` and `Processing duration: 0s`.
+The total includes the time spent waiting.
 
 ```text
 Scenario: combined-chaos
 Seed: 42
 Input: 100
 Published: 110
-Duration: 6.241s
+Total duration: 6.253s
+Processing duration: 6.241s
+Termination: source_exhausted
 [0] duplicate: input=100, output=120, added=20, removed=0, buffered=0, reordered=0, delayed=0, apply_errors=0, flush_errors=0, conditional=false, matched=0, skipped=0
 [1] drop: input=30, output=20, added=0, removed=10, buffered=0, reordered=0, delayed=0, apply_errors=0, flush_errors=0, conditional=true, matched=30, skipped=90
 [2] reorder: input=110, output=110, added=0, removed=0, buffered=0, reordered=84, delayed=0, apply_errors=0, flush_errors=0, conditional=false, matched=0, skipped=0

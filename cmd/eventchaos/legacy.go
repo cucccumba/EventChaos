@@ -24,7 +24,8 @@ func runLegacy(
 	ctx context.Context,
 	output io.Writer,
 	diagnostics io.Writer,
-) (err error) {
+) error {
+	started := time.Now()
 	cfg, err := config.Load()
 	if err != nil {
 		return err
@@ -39,10 +40,6 @@ func runLegacy(
 	if err != nil {
 		return fmt.Errorf("open source: %w", err)
 	}
-
-	defer func() {
-		err = errors.Join(err, file.Close())
-	}()
 
 	source := jsonl.New(
 		file,
@@ -60,16 +57,19 @@ func runLegacy(
 	)
 
 	stats, runErr := executor.Run(ctx)
+	runErr = errors.Join(runErr, file.Close())
 
 	result := runner.Result{
-		ScenarioName: cfg.ScenarioName,
-		Seed:         cfg.Seed,
-		Stats:        stats,
+		ScenarioName:  cfg.ScenarioName,
+		Seed:          cfg.Seed,
+		TotalDuration: time.Since(started),
+		Stats:         stats,
 	}
 
 	reportErr := printReport(
 		diagnostics,
 		result,
+		runErr,
 	)
 
 	return errors.Join(runErr, reportErr)
