@@ -14,6 +14,180 @@ import (
 	"github.com/cucccumba/eventchaos/internal/transform/reorder"
 )
 
+func TestPipelineNextFlushAtScheduleOnly(t *testing.T) {
+	startedAt := time.Unix(1000, 0)
+	p := newScheduledTestPipeline(t, PipelineStep{
+		Transformer: pipelineTestStage{},
+		Schedule:    &schedule.Config{Duration: 30 * time.Second},
+	})
+	checkNextFlushAt(t, p, startedAt.Add(30*time.Second), true)
+}
+
+func TestPipelineNextFlushAtScheduleBeforeTransformer(t *testing.T) {
+	startedAt := time.Unix(1000, 0)
+	p := newScheduledTestPipeline(t, PipelineStep{
+		Transformer: &pipelineTestTimedStage{deadline: startedAt.Add(60 * time.Second), active: true},
+		Schedule:    &schedule.Config{Duration: 30 * time.Second},
+	})
+	checkNextFlushAt(t, p, startedAt.Add(30*time.Second), true)
+}
+
+func TestPipelineNextFlushAtTransformerBeforeSchedule(t *testing.T) {
+	startedAt := time.Unix(1000, 0)
+	p := newScheduledTestPipeline(t, PipelineStep{
+		Transformer: &pipelineTestTimedStage{deadline: startedAt.Add(10 * time.Second), active: true},
+		Schedule:    &schedule.Config{Duration: 30 * time.Second},
+	})
+	checkNextFlushAt(t, p, startedAt.Add(10*time.Second), true)
+}
+
+func TestPipelineNextFlushAtMultipleSchedules(t *testing.T) {
+	startedAt := time.Unix(1000, 0)
+	p := newScheduledTestPipeline(t,
+		PipelineStep{Transformer: pipelineTestStage{}, Schedule: &schedule.Config{Duration: 30 * time.Second}},
+		PipelineStep{Transformer: pipelineTestStage{}, Schedule: &schedule.Config{Duration: 10 * time.Second}},
+		PipelineStep{Transformer: pipelineTestStage{}, Schedule: &schedule.Config{Duration: 20 * time.Second}},
+	)
+	checkNextFlushAt(t, p, startedAt.Add(10*time.Second), true)
+}
+
+func TestPipelineNextFlushAtDelayedSchedule(t *testing.T) {
+	startedAt := time.Unix(1000, 0)
+	p := newScheduledTestPipeline(t, PipelineStep{
+		Transformer: pipelineTestStage{},
+		Schedule:    &schedule.Config{StartAfter: 10 * time.Second, Duration: 30 * time.Second},
+	})
+	checkNextFlushAt(t, p, startedAt.Add(40*time.Second), true)
+}
+
+func TestPipelineNextFlushAtEventBasedSchedule(t *testing.T) {
+	startedAt := time.Unix(1000, 0)
+	p := newScheduledTestPipeline(t, PipelineStep{
+		Transformer: pipelineTestStage{},
+		Schedule:    &schedule.Config{StartAfterEvents: 2, Duration: 30 * time.Second},
+	})
+	for i := 1; i <= 3; i++ {
+		checkNextFlushAt(t, p, time.Time{}, false)
+		if _, err := p.evaluateSchedule(0, startedAt.Add(time.Duration(i)*time.Second)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	checkNextFlushAt(t, p, startedAt.Add(33*time.Second), true)
+}
+
+func TestPipelineNextFlushAtExpiredSchedule(t *testing.T) {
+	startedAt := time.Unix(1000, 0)
+	p := newScheduledTestPipeline(t, PipelineStep{
+		Transformer: pipelineTestStage{},
+		Schedule:    &schedule.Config{Duration: 30 * time.Second, MaxEvents: 1},
+	})
+	checkNextFlushAt(t, p, startedAt.Add(30*time.Second), true)
+	checkScheduleDecision(t, p, time.Second, scheduleDecision{allowed: true, expiredNow: true})
+	checkNextFlushAt(t, p, time.Time{}, false)
+}
+
+func TestPipelineNextFlushAtUnlimitedSchedule(t *testing.T) {
+	p := newScheduledTestPipeline(t, PipelineStep{
+		Transformer: pipelineTestStage{},
+		Schedule:    &schedule.Config{},
+	})
+	checkNextFlushAt(t, p, time.Time{}, false)
+}
+
+func TestPipelineNextFlushAtDoesNotAdvanceSchedule(t *testing.T) {
+	startedAt := time.Unix(1000, 0)
+	p := newScheduledTestPipeline(t, PipelineStep{
+		Transformer: pipelineTestStage{},
+		Schedule:    &schedule.Config{StartAfter: time.Second, Duration: time.Second},
+	})
+	for range 3 {
+		checkNextFlushAt(t, p, startedAt.Add(2*time.Second), true)
+		if got := p.schedules[0].State(); got != schedule.Pending {
+			t.Fatalf("schedule state = %v, want Pending", got)
+		}
+	}
+}
+
+func TestAdvanceScheduleWithoutSchedules(t *testing.T) {
+	p := NewPipeline(duplicateTestStage())
+	if p.advanceSchedule(0, time.Now()) {
+		t.Fatal("unexpected schedule expiration")
+	}
+}
+
+func TestAdvanceScheduleWithoutStepSchedule(t *testing.T) {
+	p := newScheduledTestPipeline(t, PipelineStep{
+		Transformer: duplicateTestStage(),
+	})
+	if p.advanceSchedule(0, time.Now()) {
+		t.Fatal("unexpected schedule expiration")
+	}
+}
+
+func checkAdvanceSchedule(t *testing.T, p *Pipeline, offset time.Duration, wantExpiredNow bool, wantState schedule.State) {
+	t.Helper()
+	now := time.Unix(1000, 0).Add(offset)
+	if got := p.advanceSchedule(0, now); got != wantExpiredNow {
+		t.Errorf("advanceSchedule at %v = %t, want %t", offset, got, wantExpiredNow)
+	}
+	if got := p.schedules[0].State(); got != wantState {
+		t.Errorf("schedule state at %v = %v, want %v", offset, got, wantState)
+	}
+}
+
+func TestAdvanceScheduleDuration(t *testing.T) {
+	p := newScheduledTestPipeline(t, PipelineStep{
+		Transformer: duplicateTestStage(),
+		Schedule:    &schedule.Config{Duration: 10 * time.Second},
+	})
+	checkAdvanceSchedule(t, p, 0, false, schedule.Active)
+	checkAdvanceSchedule(t, p, 9*time.Second, false, schedule.Active)
+	checkAdvanceSchedule(t, p, 10*time.Second, true, schedule.Expired)
+	checkAdvanceSchedule(t, p, 11*time.Second, false, schedule.Expired)
+}
+
+func TestAdvanceScheduleDelayedStart(t *testing.T) {
+	p := newScheduledTestPipeline(t, PipelineStep{
+		Transformer: duplicateTestStage(),
+		Schedule:    &schedule.Config{StartAfter: 10 * time.Second, Duration: 20 * time.Second},
+	})
+	checkAdvanceSchedule(t, p, 0, false, schedule.Pending)
+	checkAdvanceSchedule(t, p, 10*time.Second, false, schedule.Active)
+	checkAdvanceSchedule(t, p, 20*time.Second, false, schedule.Active)
+	checkAdvanceSchedule(t, p, 30*time.Second, true, schedule.Expired)
+	checkAdvanceSchedule(t, p, 31*time.Second, false, schedule.Expired)
+}
+
+func TestAdvanceScheduleMissedWindow(t *testing.T) {
+	p := newScheduledTestPipeline(t, PipelineStep{
+		Transformer: duplicateTestStage(),
+		Schedule:    &schedule.Config{StartAfter: 10 * time.Second, Duration: 20 * time.Second},
+	})
+	if got := p.schedules[0].State(); got != schedule.Pending {
+		t.Fatalf("initial schedule state = %v, want Pending", got)
+	}
+	checkAdvanceSchedule(t, p, 40*time.Second, true, schedule.Expired)
+	checkAdvanceSchedule(t, p, 40*time.Second, false, schedule.Expired)
+}
+
+func TestAdvanceScheduleDoesNotConsumeEvents(t *testing.T) {
+	p := newScheduledTestPipeline(t, PipelineStep{
+		Transformer: duplicateTestStage(),
+		Schedule:    &schedule.Config{StartAfterEvents: 2, MaxEvents: 1},
+	})
+	for i := range 10 {
+		checkAdvanceSchedule(t, p, time.Duration(i)*time.Second, false, schedule.Pending)
+	}
+
+	for i, want := range []scheduleDecision{
+		{allowed: false},
+		{allowed: false},
+		{allowed: true, expiredNow: true},
+	} {
+		checkScheduleDecision(t, p, time.Duration(10+i)*time.Second, want)
+	}
+}
+
 func newReorderWindow(t *testing.T, size int) *reorder.Transformer {
 	t.Helper()
 	window, err := reorder.New(size, 42)

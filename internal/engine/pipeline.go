@@ -245,20 +245,26 @@ func (p *Pipeline) NextFlushAt() (time.Time, bool) {
 	var earliest time.Time
 	found := false
 
-	for _, step := range p.steps {
-		timed, ok := step.Transformer.(TimedTransformer)
+	consider := func(deadline time.Time, ok bool) {
 		if !ok {
-			continue
-		}
-
-		deadline, ok := timed.NextFlushAt()
-		if !ok {
-			continue
+			return
 		}
 
 		if !found || deadline.Before(earliest) {
 			earliest = deadline
 			found = true
+		}
+	}
+
+	for index, step := range p.steps {
+		if timed, ok := step.Transformer.(TimedTransformer); ok {
+			consider(timed.NextFlushAt())
+		}
+
+		if p.schedules != nil {
+			if s := p.schedules[index]; s != nil {
+				consider(s.ExpiresAt())
+			}
 		}
 	}
 
@@ -273,6 +279,14 @@ func (p *Pipeline) FlushDue(
 	for index, step := range p.steps {
 		if ctx.Err() != nil {
 			return context.Cause(ctx)
+		}
+
+		if p.advanceSchedule(index, now) {
+			if err := p.flushStep(ctx, index, emit); err != nil {
+				return err
+			}
+
+			continue
 		}
 
 		timed, ok := step.Transformer.(TimedTransformer)
@@ -300,7 +314,9 @@ func (p *Pipeline) FlushDue(
 		p.stats[index].OutputEvents += uint64(len(events))
 
 		for _, e := range events {
-			if err := p.processFrom(ctx, index+1, e, emit); err != nil {
+			if err := p.processFrom(
+				ctx, index+1, e, emit,
+			); err != nil {
 				return err
 			}
 		}
@@ -366,4 +382,25 @@ func (p *Pipeline) evaluateSchedule(
 		expiredNow: previous != schedule.Expired &&
 			s.State() == schedule.Expired,
 	}, nil
+}
+
+func (p *Pipeline) advanceSchedule(
+	index int,
+	now time.Time,
+) bool {
+	if p.schedules == nil {
+		return false
+	}
+
+	s := p.schedules[index]
+	if s == nil {
+		return false
+	}
+
+	previous := s.State()
+
+	s.Advance(now)
+
+	return previous != schedule.Expired &&
+		s.State() == schedule.Expired
 }
