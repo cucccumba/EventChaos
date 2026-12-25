@@ -23,6 +23,11 @@ type PipelineStep struct {
 	Schedule    *schedule.Config
 }
 
+type scheduleDecision struct {
+	allowed    bool
+	expiredNow bool
+}
+
 func NewPipeline(transformers ...Transformer) *Pipeline {
 	stats := make([]TransformerStats, len(transformers))
 	steps := make([]PipelineStep, len(transformers))
@@ -103,36 +108,59 @@ func (p *Pipeline) processFrom(
 	step := p.steps[index]
 	stats := &p.stats[index]
 
+	decision := scheduleDecision{allowed: true}
+
 	if step.Schedule != nil {
-		allowed, err := p.allowScheduledEvent(index, time.Now())
+		var err error
+
+		decision, err = p.evaluateSchedule(index, time.Now())
 		if err != nil {
 			return err
 		}
-
-		if !allowed {
-			return p.processFrom(
-				ctx, index+1, e, emit,
-			)
-		}
 	}
 
-	if step.Matcher != nil {
-		if !step.Matcher.Match(e) {
+	apply := decision.allowed
+
+	if apply && step.Matcher != nil {
+		if step.Matcher.Match(e) {
+			stats.MatchedEvents++
+		} else {
 			stats.SkippedEvents++
-
-			return p.processFrom(
-				ctx, index+1, e, emit,
-			)
+			apply = false
 		}
-
-		stats.MatchedEvents++
 	}
 
+	if apply {
+		if err := p.applyStep(ctx, index, e, emit); err != nil {
+			return err
+		}
+	}
+
+	if decision.expiredNow {
+		if err := p.flushStep(ctx, index, emit); err != nil {
+			return err
+		}
+	}
+
+	if !apply {
+		return p.processFrom(ctx, index+1, e, emit)
+	}
+
+	return nil
+}
+
+func (p *Pipeline) applyStep(
+	ctx context.Context,
+	index int,
+	e event.Event,
+	emit func(event.Event) error,
+) error {
 	if ctx.Err() != nil {
 		return context.Cause(ctx)
 	}
 
-	transformer := step.Transformer
+	transformer := p.steps[index].Transformer
+	stats := &p.stats[index]
 
 	stats.InputEvents++
 
@@ -165,29 +193,48 @@ func (p *Pipeline) Flush(
 	ctx context.Context,
 	emit func(event.Event) error,
 ) error {
-	for index, step := range p.steps {
-		if ctx.Err() != nil {
-			return context.Cause(ctx)
+	for index := range p.steps {
+		if err := p.flushStep(
+			ctx, index, emit,
+		); err != nil {
+			return err
 		}
+	}
 
-		events, err := step.Transformer.Flush(ctx)
+	return nil
+}
 
-		if err != nil {
-			p.stats[index].FlushErrors++
+func (p *Pipeline) flushStep(
+	ctx context.Context,
+	index int,
+	emit func(event.Event) error,
+) error {
+	if ctx.Err() != nil {
+		return context.Cause(ctx)
+	}
 
-			return fmt.Errorf(
-				"flush transformer %d (%s): %w",
-				index,
-				step.Transformer.Name(),
-				err,
-			)
-		}
+	step := p.steps[index]
+	stats := &p.stats[index]
 
-		p.stats[index].OutputEvents += uint64(len(events))
-		for _, e := range events {
-			if err := p.processFrom(ctx, index+1, e, emit); err != nil {
-				return err
-			}
+	events, err := step.Transformer.Flush(ctx)
+	if err != nil {
+		stats.FlushErrors++
+
+		return fmt.Errorf(
+			"flush transformer %d (%s): %w",
+			index,
+			step.Transformer.Name(),
+			err,
+		)
+	}
+
+	stats.OutputEvents += uint64(len(events))
+
+	for _, e := range events {
+		if err := p.processFrom(
+			ctx, index+1, e, emit,
+		); err != nil {
+			return err
 		}
 	}
 
@@ -298,16 +345,25 @@ func (p *Pipeline) initSchedules(startedAt time.Time) error {
 	return nil
 }
 
-func (p *Pipeline) allowScheduledEvent(
+func (p *Pipeline) evaluateSchedule(
 	index int,
 	now time.Time,
-) (bool, error) {
+) (scheduleDecision, error) {
 	if p.schedules == nil {
-		return false, fmt.Errorf(
+		return scheduleDecision{}, fmt.Errorf(
 			"step %d: schedules are not initialized",
 			index,
 		)
 	}
 
-	return p.schedules[index].AllowEvent(now), nil
+	s := p.schedules[index]
+
+	previous := s.State()
+	allowed := s.AllowEvent(now)
+
+	return scheduleDecision{
+		allowed: allowed,
+		expiredNow: previous != schedule.Expired &&
+			s.State() == schedule.Expired,
+	}, nil
 }
