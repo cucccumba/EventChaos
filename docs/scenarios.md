@@ -108,8 +108,8 @@ limits:
 | `max_input_events` | Unlimited | Maximum number of events admitted for processing. |
 | `max_published_events` | Unlimited | Maximum number of successfully published events. |
 
-All limits are independent and optional. Omitting the `limits`
-mapping or leaving it empty preserves unlimited execution.
+All limits are independent and optional. Omit a parameter to leave
+it unlimited.
 
 Duration values use Go duration syntax, such as `500ms`, `30s`,
 `5m`, or `1h30m`.
