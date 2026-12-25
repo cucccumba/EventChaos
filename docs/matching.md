@@ -351,6 +351,12 @@ match:
       - important
 ```
 
+JSON numbers compare by exact value. For example, `1`, `1.0`, and `1e0`
+are equal, and `-0` equals `0`. Quoting a number in YAML makes it a string.
+Use unquoted JSON decimal syntax to preserve large IDs and precise fractions.
+Objects must have the same keys, and arrays must have the same elements
+in the same order. These rules apply recursively.
+
 ## Logical Composition
 
 Logical matchers allow multiple event matching conditions

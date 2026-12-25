@@ -242,6 +242,47 @@ func TestRunFileMatching(t *testing.T) {
 		want                            []engine.TransformerStats
 	}{
 		{
+			name: "equivalent JSON numbers",
+			input: `{"x":1}
+{"x":1.0}
+{"x":1e0}
+`,
+			transforms: `  - type: drop
+    probability: 1
+    when:
+      type: payload
+      matcher:
+        type: json
+        match:
+          - path: $.x
+            expected: 1.0`,
+			want: []engine.TransformerStats{{
+				Name: "drop", Conditional: true, MatchedEvents: 3,
+				InputEvents: 3, TransformerMetrics: metrics.TransformerMetrics{RemovedEvents: 3},
+			}},
+		},
+		{
+			name: "preserve nested YAML numbers",
+			input: `{"x":[9007199254740993,18446744073709551617,{"n":1.00000000000000001},"1"]}
+{"x":[9007199254740992,18446744073709551616,{"n":1},"1"]}
+`,
+			transforms: `  - type: drop
+    probability: 1
+    when:
+      type: payload
+      matcher:
+        type: json
+        match:
+          - path: $.x
+            expected: [9007199254740993.0, 18446744073709551617, {n: 1.00000000000000001}, "1"]`,
+			output: `{"x":[9007199254740992,18446744073709551616,{"n":1},"1"]}
+`,
+			want: []engine.TransformerStats{{
+				Name: "drop", Conditional: true, MatchedEvents: 1, SkippedEvents: 1,
+				InputEvents: 1, TransformerMetrics: metrics.TransformerMetrics{RemovedEvents: 1},
+			}},
+		},
+		{
 			name: "MATCH-INTEGRATION-01 conditional duplicate",
 			input: `{"type":"subscribe","id":1}
 {"type":"notification","id":2}

@@ -285,6 +285,8 @@ func validateDrop(
 	}, nil
 }
 
+const MaxReorderWindow = 100_000
+
 func validateReorder(
 	parameters map[string]any,
 ) (TransformerConfig, error) {
@@ -316,9 +318,10 @@ func validateReorder(
 		return nil, err
 	}
 
-	if window < 2 {
-		return nil, errors.New(
-			"window must be at least 2",
+	if window < 2 || window > MaxReorderWindow {
+		return nil, fmt.Errorf(
+			"reorder window must be between 2 and %d",
+			MaxReorderWindow,
 		)
 	}
 

@@ -4,7 +4,8 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
-	"reflect"
+	"math/big"
+	"strconv"
 	"strings"
 
 	"github.com/theory/jsonpath"
@@ -86,11 +87,72 @@ func (m JSONMatcher) Match(payload []byte) bool {
 
 func (c compiledCondition) matches(document any) bool {
 	for _, value := range c.path.Select(document) {
-		if reflect.DeepEqual(value, c.expected) {
+		if equalJSON(value, c.expected) {
 			return true
 		}
 	}
 	return false
+}
+
+func equalJSON(actual, expected any) bool {
+	switch a := actual.(type) {
+	case map[string]any:
+		b, ok := expected.(map[string]any)
+		if !ok || len(a) != len(b) {
+			return false
+		}
+		for key, value := range a {
+			other, exists := b[key]
+			if !exists || !equalJSON(value, other) {
+				return false
+			}
+		}
+		return true
+	case []any:
+		b, ok := expected.([]any)
+		if !ok || len(a) != len(b) {
+			return false
+		}
+		for i, value := range a {
+			if !equalJSON(value, b[i]) {
+				return false
+			}
+		}
+		return true
+	case json.Number:
+		b, ok := expected.(json.Number)
+		return ok && equalJSONNumbers(a, b)
+	default:
+		return actual == expected
+	}
+}
+
+func equalJSONNumbers(a, b json.Number) bool {
+	if a == b {
+		return true
+	}
+	if !boundedNumber(a) || !boundedNumber(b) {
+		return false
+	}
+	left, ok := new(big.Rat).SetString(a.String())
+	if !ok {
+		return false
+	}
+	right, ok := new(big.Rat).SetString(b.String())
+	return ok && left.Cmp(right) == 0
+}
+
+// Limit both input size and the power of ten constructed by Rat.SetString.
+func boundedNumber(n json.Number) bool {
+	const limit = 4096
+	if len(n) > limit {
+		return false
+	}
+	if i := strings.IndexAny(n.String(), "eE"); i >= 0 {
+		exponent, err := strconv.ParseInt(n.String()[i+1:], 10, 32)
+		return err == nil && exponent >= -limit && exponent <= limit
+	}
+	return true
 }
 
 func decodeJSON(data []byte) (any, bool) {

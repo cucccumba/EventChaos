@@ -259,7 +259,8 @@ response:
 
 Use bracket notation for literal keys containing JSONPath syntax, for example `$['event.type']`.
 
-Numeric equality currently depends on JSON number representation. For example, `1` and `1.0` may not match.
+Both `match` and `reject` use the [JSON value comparison rules](matching.md#expected-value-types).
+For example, `1`, `1.0`, and `1e0` match the same numeric condition.
 
 ## Pending Events
 

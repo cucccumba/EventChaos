@@ -3,6 +3,7 @@ package scenario
 import (
 	"math"
 	"reflect"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -343,7 +344,7 @@ func TestValidateInvalidTransformers(t *testing.T) {
 					"window": 1,
 				},
 			},
-			wantErr: "window must be at least 2",
+			wantErr: "reorder window must be between 2 and " + strconv.Itoa(MaxReorderWindow),
 		},
 		{
 			name: "invalid duration",
@@ -453,5 +454,23 @@ func TestValidateCustomSyncDelay(t *testing.T) {
 	}}}
 	if !reflect.DeepEqual(result.Transforms, want) {
 		t.Fatalf("transforms = %#v, want %#v", result.Transforms, want)
+	}
+}
+
+func TestReorderRejectsOversizedWindow(t *testing.T) {
+	expected_err := "reorder window must be between 2 and " + strconv.Itoa(MaxReorderWindow)
+	sc := validDefinition()
+	sc.Transforms = []ComponentConfig{{
+		Type: "reorder",
+		Params: map[string]any{
+			"window": 100_001,
+		},
+	}}
+	result, err := sc.Validate()
+	if result != nil || err == nil {
+		t.Fatal("Expected an error")
+	}
+	if !strings.Contains(err.Error(), expected_err) {
+		t.Fatalf("Expected error: %s, got: %s", expected_err, err.Error())
 	}
 }
