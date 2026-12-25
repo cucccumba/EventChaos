@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/cucccumba/eventchaos/internal/event"
@@ -498,6 +499,65 @@ func TestPipelineTimedFlushPreservesScheduleDeadline(t *testing.T) {
 		}
 		checkNextFlushAt(t, p, tt.wantNext, !tt.wantNext.IsZero())
 	}
+}
+
+func TestPipelineReorderDeadlineAfterTimedFlush(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		p, err := NewPipelineWithSteps(PipelineStep{
+			Transformer: testReorderWindow(t, 5, 500*time.Millisecond),
+			Schedule:    &schedule.Config{Duration: 2 * time.Second},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		initTestSchedules(t, p, time.Now())
+		deadline := time.Now().Add(2 * time.Second)
+		if err := p.Process(t.Context(), event.Event{ID: "A"}, unexpectedEmit(t)); err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(500 * time.Millisecond)
+		var emitted []string
+		if err := p.FlushDue(t.Context(), time.Now(), func(e event.Event) error {
+			emitted = append(emitted, e.ID)
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if !slices.Equal(emitted, []string{"A"}) || p.schedules[0].State() != schedule.Active {
+			t.Fatalf("after timed flush: emitted %v, state %v", emitted, p.schedules[0].State())
+		}
+		checkNextFlushAt(t, p, deadline, true)
+		time.Sleep(1300 * time.Millisecond)
+		if err := p.Process(t.Context(), event.Event{ID: "B"}, unexpectedEmit(t)); err != nil {
+			t.Fatal(err)
+		}
+		checkNextFlushAt(t, p, deadline, true)
+	})
+}
+
+func TestPipelineStaggeredReorderSchedules(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		p, err := NewPipelineWithSteps(
+			PipelineStep{Transformer: newReorderWindow(t, 5), Schedule: &schedule.Config{Duration: 500 * time.Millisecond}},
+			PipelineStep{Transformer: newReorderWindow(t, 5), Schedule: &schedule.Config{Duration: time.Second}},
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		initTestSchedules(t, p, time.Now())
+		if err := p.Process(t.Context(), event.Event{ID: "A"}, unexpectedEmit(t)); err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(500 * time.Millisecond)
+		if err := p.FlushDue(t.Context(), time.Now(), unexpectedEmit(t)); err != nil {
+			t.Fatal(err)
+		}
+		stages := p.Stats()
+		if stages[0].BufferedEvents != 0 || stages[1].BufferedEvents != 1 {
+			t.Errorf("at 500ms: stages = %+v", stages)
+		}
+		checkNextFlushAt(t, p, time.Now().Add(500*time.Millisecond), true)
+	})
 }
 
 func TestPipelineMultipleDueStages(t *testing.T) {

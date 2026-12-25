@@ -164,7 +164,8 @@ func (r *engineScheduleTest) send(t *testing.T, id string) {
 	synctest.Wait()
 }
 
-// Let the engine process all timers at this instant before inspecting the pipeline.
+// Wait for timers at this instant. Only inspect the pipeline in finish, when
+// no future timer can mutate it before we signal EOF.
 func advanceEngineTime(d time.Duration) {
 	<-time.After(d)
 	synctest.Wait()
@@ -444,10 +445,8 @@ func TestEngineScheduleEventBasedActivation(t *testing.T) {
 		r.send(t, "A")
 		advanceEngineTime(100 * time.Millisecond)
 		r.send(t, "B")
-		checkNextFlushAt(t, r.p, time.Time{}, false)
 		advanceEngineTime(400 * time.Millisecond)
 		r.send(t, "C")
-		checkNextFlushAt(t, r.p, time.Now().Add(time.Second), true)
 		advanceEngineTime(time.Second)
 		r.finish(t,
 			schedulePublication{"A", 0},
@@ -465,7 +464,6 @@ func TestEngineScheduleBeforeTransformerTimeout(t *testing.T) {
 		})
 		r.send(t, "A")
 		advanceEngineTime(500 * time.Millisecond)
-		checkNextFlushAt(t, r.p, time.Time{}, false)
 		advanceEngineTime(1500 * time.Millisecond)
 		r.finish(t, schedulePublication{"A", 500 * time.Millisecond})
 	})
@@ -477,18 +475,14 @@ func TestEngineTransformerTimeoutBeforeSchedule(t *testing.T) {
 			Transformer: testReorderWindow(t, 5, 500*time.Millisecond),
 			Schedule:    &schedule.Config{Duration: 2 * time.Second},
 		})
-		deadline := time.Now().Add(2 * time.Second)
 		r.send(t, "A")
-		advanceEngineTime(500 * time.Millisecond)
-		if got := r.p.schedules[0].State(); got != schedule.Active {
-			t.Errorf("after timed flush: state = %v, want Active", got)
-		}
-		checkNextFlushAt(t, r.p, deadline, true)
-		advanceEngineTime(1300 * time.Millisecond)
+		advanceEngineTime(1800 * time.Millisecond)
 		r.send(t, "B")
-		checkNextFlushAt(t, r.p, deadline, true)
 		advanceEngineTime(200 * time.Millisecond)
-		r.finish(t, schedulePublication{"A", 500 * time.Millisecond}, schedulePublication{"B", 2 * time.Second})
+		stats := r.finish(t, schedulePublication{"A", 500 * time.Millisecond}, schedulePublication{"B", 2 * time.Second})
+		if got := stats.Transformers[0].ScheduleAllowedEvents; got != 2 {
+			t.Errorf("schedule allowed %d events, want 2", got)
+		}
 	})
 }
 
@@ -521,13 +515,7 @@ func TestEngineMultipleScheduleDeadlines(t *testing.T) {
 			PipelineStep{Transformer: newReorderWindow(t, 5), Schedule: &schedule.Config{Duration: time.Second}},
 		)
 		r.send(t, "A")
-		advanceEngineTime(500 * time.Millisecond)
-		stages := r.p.Stats()
-		if stages[0].BufferedEvents != 0 || stages[1].BufferedEvents != 1 || len(r.published) != 0 {
-			t.Errorf("at 500ms: stages = %+v, published = %v", stages, r.published)
-		}
-		checkNextFlushAt(t, r.p, time.Now().Add(500*time.Millisecond), true)
-		advanceEngineTime(500 * time.Millisecond)
+		advanceEngineTime(time.Second)
 		stats := r.finish(t, schedulePublication{"A", time.Second})
 		for i, s := range stats.Transformers {
 			if s.InputEvents != 1 || s.OutputEvents != 1 || s.BufferedEvents != 0 {
