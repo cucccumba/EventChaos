@@ -64,4 +64,9 @@ type TransformerStats struct {
 	Conditional   bool   `json:"conditional"`
 	MatchedEvents uint64 `json:"matched_events"`
 	SkippedEvents uint64 `json:"skipped_events"`
+
+	Scheduled             bool   `json:"scheduled"`
+	ScheduleState         string `json:"schedule_state"`
+	ScheduleAllowedEvents uint64 `json:"schedule_allowed_events"`
+	ScheduleSkippedEvents uint64 `json:"schedule_skipped_events"`
 }
