@@ -302,3 +302,37 @@ func StringListParam(
 
 	return result, nil
 }
+
+func Uint64Param(
+	params map[string]any,
+	key string,
+	defaultValue uint64,
+) (uint64, error) {
+	value, exists := params[key]
+	if !exists {
+		return defaultValue, nil
+	}
+
+	switch v := value.(type) {
+	case int:
+		if v >= 0 {
+			return uint64(v), nil
+		}
+
+	case int64:
+		if v >= 0 {
+			return uint64(v), nil
+		}
+
+	case uint64:
+		return v, nil
+
+	case uint:
+		return uint64(v), nil
+	}
+
+	return 0, fmt.Errorf(
+		"%s must be a non-negative integer",
+		key,
+	)
+}

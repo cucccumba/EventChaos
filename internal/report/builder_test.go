@@ -13,6 +13,32 @@ import (
 	"github.com/cucccumba/eventchaos/internal/runner"
 )
 
+func TestMapStatsScheduleMetrics(t *testing.T) {
+	stats := engine.Stats{
+		Transformers: []engine.TransformerStats{
+			{
+				Name: "drop", Scheduled: true, ScheduleState: "expired",
+				ScheduleAllowedEvents: 50, ScheduleSkippedEvents: 100,
+			},
+			{Name: "duplicate"},
+		},
+	}
+	result := mapStats(stats)
+	if len(result.Transformers) != 2 {
+		t.Fatalf("got %d transformers, want 2", len(result.Transformers))
+	}
+	first := result.Transformers[0]
+	if !first.Scheduled || first.ScheduleState != "expired" ||
+		first.ScheduleAllowedEvents != 50 || first.ScheduleSkippedEvents != 100 {
+		t.Errorf("unexpected drop schedule metrics: %+v", first)
+	}
+	second := result.Transformers[1]
+	if second.Scheduled || second.ScheduleState != "" ||
+		second.ScheduleAllowedEvents != 0 || second.ScheduleSkippedEvents != 0 {
+		t.Errorf("unexpected duplicate schedule metrics: %+v", second)
+	}
+}
+
 func TestBuild(t *testing.T) {
 	startedAt := time.Now()
 	finishedAt := startedAt.Add(1500 * time.Millisecond)

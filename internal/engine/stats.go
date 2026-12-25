@@ -28,6 +28,11 @@ type TransformerStats struct {
 	MatchedEvents uint64
 	SkippedEvents uint64
 
+	Scheduled             bool
+	ScheduleState         string
+	ScheduleAllowedEvents uint64
+	ScheduleSkippedEvents uint64
+
 	metrics.TransformerMetrics
 }
 

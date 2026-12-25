@@ -20,17 +20,23 @@ Test how your application behaves when events are duplicated, lost, reordered, o
 - **Drop** — simulate event loss.
 - **Reorder** — simulate out-of-order delivery.
 - **Sync Delay** — simulate slow event delivery.
-- **Deterministic execution** — reproduce transformation decisions using a seed.
-- **Conditional event matching** — target chaos transformations
-  at specific events using payload patterns, regular expressions,
-  JSONPath expressions, event metadata, and logical conditions.
-- **Selective fault injection** — protect non-matching
-  application messages from individual chaos transformations.
-- **Execution metrics** — inspect the effects of each transformer.
+- **Seeded randomization** — reproduce randomized transformation
+  decisions for identical transformer inputs.
 - **Transport-agnostic design** — independent source and sink implementations.
 - **Declarative scenarios** — define reproducible chaos experiments using YAML.
 - **Composable pipelines** — configure transformer order and reuse transformer types.
-- **Execution reports** — generate machine-readable JSON reports for CI/CD integration.
+- **Conditional event matching** — target chaos transformations
+  at specific events using payload patterns, regular expressions,
+  JSONPath expressions, event metadata, and logical conditions. Protect non-matching
+  application messages from individual chaos transformations.
+- **Scenario execution limits** — bound streaming and
+  bidirectional proxy experiments by duration, input events,
+  or successfully published events.
+- **Fault schedules** — control when faults are injected using
+  event counts and time-based activation windows. Simulate warm-up,
+  fault injection, and recovery phases within a single execution.
+- **Execution metrics and reports** — inspect the effects of each transformer.
+  Generate machine-readable JSON reports for CI/CD integration.
 - **WebSocket integration** — apply chaos transformations
   to live event streams and deliver events to WebSocket clients.
 - **Secure connections** — independent TLS and mutual TLS support
@@ -43,9 +49,6 @@ Test how your application behaves when events are duplicated, lost, reordered, o
   HTTP handshake headers to upstream servers.
 - **WebSocket subprotocol negotiation** — preserve compatible
   application protocols across proxied connections.
-- **Scenario execution limits** — bound streaming and
-  bidirectional proxy experiments by duration, input events,
-  or successfully published events.
 
 ## How it works
 
@@ -291,29 +294,49 @@ transformers in both streaming and proxy scenarios.
 See [Conditional Event Matching](docs/matching.md)
 for additional examples.
 
+### Fault Schedules
+
+Control when a transformer becomes active and how long
+it affects the event stream.
+
+For example, simulate a temporary degradation followed
+by automatic recovery:
+
+```yaml
+transforms:
+  - type: drop
+    probability: 0.3
+    schedule:
+      start_after: 30s
+      duration: 1m
+```
+
+| Phase | Duration | Behavior |
+|---|---|---|
+| Warm-up | First 30 seconds | Normal delivery |
+| Fault injection | Next 60 seconds | 30% drop probability |
+| Recovery | Remaining execution | Normal delivery |
+
+Schedules can also target specific event ranges:
+
+```yaml
+transforms:
+  - type: duplicate
+    probability: 1.0
+    schedule:
+      start_after_events: 100
+      max_events: 20
+```
+
+Only events 101 through 120 are duplicated.
+
+See [Fault Schedules](docs/fault-schedules.md) for configuration
+details and additional examples.
+
 ### Example Scenarios
 
 The repository includes ready-to-use scenarios for recorded
-and live event streams.
-
-Clone the repository to explore the examples:
-
-```bash
-git clone https://github.com/cucccumba/EventChaos.git
-cd EventChaos
-```
-
-Run the duplication example:
-
-```bash
-eventchaos run examples/scenarios/duplicate.yaml
-```
-
-Alternatively, run directly from source:
-
-```bash
-eventchaos run examples/scenarios/duplicate.yaml
-```
+and live event stream - examples/scenarios/
 
 ### WebSocket Output
 
@@ -374,6 +397,7 @@ script, a monitoring client, and a reproducible chaos scenario.
 | [Configuration](docs/configuration.md) | Configuration parameters and defaults |
 | [Transformers](docs/transformers.md) | Available transformations and their behavior |
 | [Conditional Event Matching](docs/matching.md) | Targeted fault injection, payload and metadata matchers, JSONPath, and logical conditions |
+| [Fault Schedules](docs/fault-schedules.md) | Event-based and time-based fault injection, activation windows, and recovery testing |
 | [Execution Metrics](docs/metrics.md) | Execution statistics and interpretation |
 | [Declarative Scenarios](docs/scenarios.md) | YAML scenario definitions and execution |
 | [Execution Reports](docs/reports.md) | Machine-readable reports and CI/CD integration |
@@ -393,6 +417,7 @@ Upcoming milestones:
 - [x] WebSocket integration and bidirectional chaos proxy.
 - [x] Declarative YAML scenarios.
 - [x] Conditional event matching.
+- [x] Event-based and time-based fault schedules.
 - [ ] Targeted Chaos Injection
 - [ ] Scenario Validation & Observability
 - [ ] Kafka integration.

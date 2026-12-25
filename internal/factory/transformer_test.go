@@ -12,6 +12,7 @@ import (
 	"github.com/cucccumba/eventchaos/internal/event"
 	"github.com/cucccumba/eventchaos/internal/scenario"
 	matchconfig "github.com/cucccumba/eventchaos/internal/scenario/matcher"
+	"github.com/cucccumba/eventchaos/internal/schedule"
 )
 
 func TestBuildPipelineSteps(t *testing.T) {
@@ -56,6 +57,9 @@ func TestBuildPipelineSteps(t *testing.T) {
 		if step.Matcher != nil {
 			t.Fatalf("step %d: unexpected matcher %T", i, step.Matcher)
 		}
+		if step.Schedule != nil {
+			t.Fatalf("step %d: unexpected schedule %+v", i, step.Schedule)
+		}
 		if step.Transformer.Name() != expected[i] {
 			t.Fatalf(
 				"transformer %d: expected %s, got %s",
@@ -63,6 +67,97 @@ func TestBuildPipelineSteps(t *testing.T) {
 				expected[i],
 				step.Transformer.Name(),
 			)
+		}
+	}
+}
+
+func TestBuildPipelineStepsWithSchedule(t *testing.T) {
+	cfg := schedule.Config{
+		StartAfter: 10 * time.Second,
+		Duration:   30 * time.Second,
+		MaxEvents:  100,
+	}
+	configs := []scenario.TransformerStepConfig{{
+		Transformer: scenario.DropConfig{Probability: 0.5},
+		Schedule:    &cfg,
+	}}
+
+	steps, err := BuildPipelineSteps(configs, 42)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(steps) != 1 {
+		t.Fatalf("got %d steps, want 1", len(steps))
+	}
+	if got := steps[0].Schedule; got == nil || *got != cfg {
+		t.Errorf("schedule = %+v, want %+v", got, cfg)
+	}
+}
+
+func TestBuildPipelineStepsWithMatcherAndSchedule(t *testing.T) {
+	cfg := schedule.Config{StartAfterEvents: 10, MaxEvents: 20}
+	configs := []scenario.TransformerStepConfig{{
+		Transformer: scenario.DuplicateConfig{Probability: 1},
+		Matcher: matchconfig.KeyMatcherConfig{
+			Matcher: matchconfig.ExactMatcherConfig{Expected: []byte("orders")},
+		},
+		Schedule: &cfg,
+	}}
+
+	steps, err := BuildPipelineSteps(configs, 42)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(steps) != 1 {
+		t.Fatalf("got %d steps, want 1", len(steps))
+	}
+	step := steps[0]
+	if step.Matcher == nil {
+		t.Fatal("missing matcher")
+	}
+	if !step.Matcher.Match(event.Event{Key: []byte("orders")}) {
+		t.Error("expected matcher to match orders")
+	}
+	if step.Schedule == nil || *step.Schedule != cfg {
+		t.Errorf("schedule = %+v, want %+v", step.Schedule, cfg)
+	}
+}
+
+func TestBuildPipelineStepsMixedSchedules(t *testing.T) {
+	configs := []scenario.TransformerStepConfig{
+		{
+			Transformer: scenario.DropConfig{Probability: 0.5},
+			Schedule:    &schedule.Config{Duration: time.Minute},
+		},
+		{Transformer: scenario.DuplicateConfig{Probability: 1}},
+		{
+			Transformer: scenario.ReorderConfig{Window: 5},
+			Schedule:    &schedule.Config{StartAfterEvents: 100, MaxEvents: 50},
+		},
+		{
+			Transformer: scenario.SyncDelayConfig{
+				Probability: 1,
+				MinDelay:    time.Second,
+				MaxDelay:    time.Second,
+			},
+			Schedule: &schedule.Config{},
+		},
+	}
+
+	steps, err := BuildPipelineSteps(configs, 42)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(steps) != len(configs) {
+		t.Fatalf("got %d steps, want %d", len(steps), len(configs))
+	}
+	names := []string{"drop", "duplicate", "reorder", "sync-delay"}
+	for i, step := range steps {
+		if got := step.Transformer.Name(); got != names[i] {
+			t.Errorf("step %d: transformer = %q, want %q", i, got, names[i])
+		}
+		if want := configs[i].Schedule; !reflect.DeepEqual(step.Schedule, want) {
+			t.Errorf("step %d: schedule = %+v, want %+v", i, step.Schedule, want)
 		}
 	}
 }

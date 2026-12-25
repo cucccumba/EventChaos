@@ -99,6 +99,85 @@ Close code: 1000
 	}
 }
 
+func proxyScheduleSections(t *testing.T, up, down engine.TransformerStats, wantSchedules int) (string, string) {
+	t.Helper()
+	direction := func(tr engine.TransformerStats) proxy.DirectionStats {
+		return proxy.DirectionStats{Stats: engine.Stats{Transformers: []engine.TransformerStats{tr}}}
+	}
+	result := runner.Result{
+		Mode: runner.ModeProxy,
+		ProxyStats: &proxy.Stats{
+			DownstreamToUpstream: direction(up),
+			UpstreamToDownstream: direction(down),
+		},
+	}
+	var output bytes.Buffer
+	if err := printReport(&output, result, nil); err != nil {
+		t.Fatal(err)
+	}
+	text := output.String()
+	if got := strings.Count(text, "schedule:"); got != wantSchedules {
+		t.Fatalf("got %d schedule summaries, want %d:\n%s", got, wantSchedules, text)
+	}
+	_, directions, foundUp := strings.Cut(text, "\nDownstream -> Upstream:\n")
+	requests, rest, foundDown := strings.Cut(directions, "\nUpstream -> Downstream:\n")
+	responses, _, foundEnd := strings.Cut(rest, "\nTermination:\n")
+	if !foundUp || !foundDown || !foundEnd {
+		t.Fatalf("missing or misplaced proxy sections:\n%s", text)
+	}
+	return requests, responses
+}
+
+func TestProxyScheduleSummary(t *testing.T) {
+	up := engine.TransformerStats{
+		Name: "drop", InputEvents: 10, OutputEvents: 5,
+		Scheduled: true, ScheduleState: "expired",
+		ScheduleAllowedEvents: 10, ScheduleSkippedEvents: 90,
+		TransformerMetrics: metrics.TransformerMetrics{RemovedEvents: 5},
+	}
+	down := engine.TransformerStats{
+		Name: "duplicate", InputEvents: 25, OutputEvents: 35,
+		Scheduled: true, ScheduleState: "active",
+		ScheduleAllowedEvents: 25, ScheduleSkippedEvents: 5,
+		TransformerMetrics: metrics.TransformerMetrics{AddedEvents: 10},
+	}
+	requests, responses := proxyScheduleSections(t, up, down, 2)
+	for _, tt := range []struct {
+		section  string
+		prefix   string
+		schedule string
+	}{
+		{requests, "[0] drop:", "    schedule: state=expired, allowed=10, skipped=90"},
+		{responses, "[0] duplicate:", "    schedule: state=active, allowed=25, skipped=5"},
+	} {
+		lines := strings.Split(strings.TrimSuffix(tt.section, "\n"), "\n")
+		n := len(lines)
+		if n < 2 || !strings.HasPrefix(lines[n-2], tt.prefix) || lines[n-1] != tt.schedule {
+			t.Errorf("expected %q followed by %q in section:\n%s", tt.prefix, tt.schedule, tt.section)
+		}
+	}
+}
+
+func TestProxyScheduleAndMatcherSummary(t *testing.T) {
+	up := engine.TransformerStats{
+		Name: "drop", InputEvents: 30, OutputEvents: 15,
+		Conditional: true, MatchedEvents: 30, SkippedEvents: 20,
+		Scheduled: true, ScheduleState: "expired",
+		ScheduleAllowedEvents: 50, ScheduleSkippedEvents: 150,
+	}
+	down := engine.TransformerStats{Name: "duplicate"}
+	requests, responses := proxyScheduleSections(t, up, down, 1)
+	const want = "conditional=true, matched=30, skipped=20\n" +
+		"    schedule: state=expired, allowed=50, skipped=150\n"
+	if !strings.Contains(requests, "\n[0] drop:") || !strings.HasSuffix(requests, want) {
+		t.Errorf("unexpected downstream to upstream summary:\n%s", requests)
+	}
+	if !strings.Contains(responses, "\n[0] duplicate:") ||
+		!strings.HasSuffix(responses, "conditional=false, matched=0, skipped=0\n") {
+		t.Errorf("unexpected upstream to downstream summary:\n%s", responses)
+	}
+}
+
 func TestPrintProxyReportWithoutStats(t *testing.T) {
 	var output bytes.Buffer
 	result := runner.Result{Mode: runner.ModeProxy, ScenarioName: "startup-failure", Seed: 42}

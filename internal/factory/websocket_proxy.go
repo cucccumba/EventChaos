@@ -20,6 +20,13 @@ func buildPipelineStepFactory(
 
 	configs = slices.Clone(configs)
 
+	for i := range configs {
+		if configs[i].Schedule != nil {
+			cfg := *configs[i].Schedule
+			configs[i].Schedule = &cfg
+		}
+	}
+
 	return func(seed int64) ([]engine.PipelineStep, error) {
 		return BuildPipelineSteps(
 			configs,

@@ -116,6 +116,11 @@ func mapStats(stats engine.Stats) ExecutionStats {
 				Conditional:   transformer.Conditional,
 				MatchedEvents: transformer.MatchedEvents,
 				SkippedEvents: transformer.SkippedEvents,
+
+				Scheduled:             transformer.Scheduled,
+				ScheduleState:         transformer.ScheduleState,
+				ScheduleAllowedEvents: transformer.ScheduleAllowedEvents,
+				ScheduleSkippedEvents: transformer.ScheduleSkippedEvents,
 			},
 		)
 	}

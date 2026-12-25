@@ -80,6 +80,7 @@ func BuildPipelineSteps(
 
 		step := engine.PipelineStep{
 			Transformer: transformer,
+			Schedule:    cfg.Schedule,
 		}
 
 		if cfg.Matcher != nil {

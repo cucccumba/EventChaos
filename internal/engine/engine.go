@@ -52,6 +52,13 @@ func (e *Engine) RunWithLimits(
 		stats.Transformers = e.pipeline.Stats()
 	}()
 
+	if err := e.pipeline.initSchedules(started); err != nil {
+		return stats, fmt.Errorf(
+			"initialize schedules: %w",
+			err,
+		)
+	}
+
 	emit := func(ev event.Event) error {
 		if ctx.Err() != nil {
 			return context.Cause(ctx)

@@ -44,7 +44,11 @@ Existing report files are not overwritten.
         "flush_errors": 0,
         "conditional": false,
         "matched_events": 0,
-        "skipped_events": 0
+        "skipped_events": 0,
+        "scheduled": false,
+        "schedule_state": "",
+        "schedule_allowed_events": 0,
+        "schedule_skipped_events": 0
       }
     ]
   }
@@ -128,13 +132,31 @@ jq -e '(
 ) <= 1500' report.json
 ```
 
+Verify that a scheduled duplication window expired and
+produced at least one additional event:
+
+```bash
+jq -e '
+  .status == "success" and
+  (.stats.transformers[0] |
+    .scheduled == true and
+    .schedule_state == "expired" and
+    .added_events > 0
+  )
+' report.json
+```
+
+This assertion can detect scenarios that complete successfully
+without reaching the intended fault injection window.
+
 ## Metrics
 
 Execution reports include engine-level and per-transformer statistics.
 
 Transformer indices are zero-based and correspond to their positions in the scenario.
 
-Each transformer includes `conditional`, `matched_events` and `skipped_events`
+Each transformer includes conditional matching metrics: `conditional`, `matched_events`, `skipped_events`
+and schedule metrics: `scheduled`, `schedule_state`, `schedule_allowed_events`, `schedule_skipped_events`
 in streaming reports and in both proxy directions. See
 [transformer metrics](metrics.md#transformer-metrics) for counting rules.
 

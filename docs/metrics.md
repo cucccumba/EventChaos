@@ -41,6 +41,11 @@ execution reports.
 | `Conditional` | Whether this step has a `when` condition. |
 | `MatchedEvents` | Events satisfying this step's condition, including matches followed by an `Apply()` error. |
 | `SkippedEvents` | Events bypassing this step because its condition failed. |
+| `Scheduled` | Whether this transformer has a configured fault schedule. |
+| `ScheduleState` | Schedule state at the end of execution (`pending`, `active`, or `expired`). Empty when no schedule is configured. |
+| `ScheduleAllowedEvents` | Number of events admitted by the schedule. |
+| `ScheduleSkippedEvents` | Number of events bypassing the transformer because its schedule was pending or expired. |
+
 
 ## Streaming report
 
@@ -68,28 +73,28 @@ Termination: source_exhausted
 
 ## Metric consistency
 
-For a transformer starting with an empty buffer and operating without errors:
+For a scheduled transformer that processes events without errors:
 
 ```text
-Output = Input + Added - Removed - Buffered
+Stage arrivals = ScheduleAllowedEvents + ScheduleSkippedEvents
 ```
 
-For a scenario that processes all admitted events, flushes
-all transformer buffers, and successfully publishes all
-resulting output:
+When both a schedule and a condition are configured:
 
 ```text
-Published = Input + TotalAdded - TotalRemoved
+ScheduleAllowedEvents = MatchedEvents + SkippedEvents
+InputEvents = MatchedEvents
 ```
 
-This equation does not necessarily hold when execution
-terminates due to cancellation, an error, or an execution
-limit that interrupts processing or publication.
+When a schedule is configured without a condition:
 
-Discarded read events must not be subtracted from `Input`,
-because they were never admitted into the pipeline.
+```text
+InputEvents = ScheduleAllowedEvents
+```
 
-## Proxy Metrics
+These relationships apply independently to each pipeline stage.
+Stage arrivals may differ from engine input events because
+preceding transformers can duplicate, remove, or buffer events.
 
 ## Proxy Metrics
 

@@ -212,7 +212,7 @@ eventchaos run proxy.yaml --report report.json
 Terminal 2:
 
 ```bash
-python client.py --url ws://127.0.0.1:9090/events --expected-events 10
+python client.py --url ws://127.0.0.1:9090/events --idle-timeout 90 --expected-events 10
 ```
 
 **Wait for the server to log the successful subscription, not for the client's `READY` message.** The proxy transforms subscription acknowledgements as well as relay messages. Reorder may hold an acknowledgement until more messages arrive. Waiting for client readiness before publishing can therefore stall this experiment.

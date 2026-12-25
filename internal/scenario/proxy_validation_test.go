@@ -1,10 +1,12 @@
 package scenario
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/cucccumba/eventchaos/internal/schedule"
 	transport "github.com/cucccumba/eventchaos/internal/transport/websocket"
 )
 
@@ -91,6 +93,145 @@ proxy:
 	reorder, ok := responses[1].Transformer.(ReorderConfig)
 	if !ok || reorder.Window != 4 {
 		t.Fatal("invalid reorder configuration")
+	}
+}
+
+const scheduledProxyYAML = `
+version: 1
+name: scheduled-proxy
+seed: 42
+proxy:
+  type: websocket
+  upstream:
+    url: ws://localhost:9090/events
+  downstream:
+    listen_address: "127.0.0.1:0"
+`
+
+func validateScheduledProxy(t *testing.T, directions string) WebSocketProxyConfig {
+	t.Helper()
+	sc, err := Decode(strings.NewReader(scheduledProxyYAML + directions))
+	if err != nil {
+		t.Fatal(err)
+	}
+	validated, err := sc.Validate()
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg, ok := validated.Proxy.(WebSocketProxyConfig)
+	if !ok {
+		t.Fatalf("unexpected proxy configuration type %T", validated.Proxy)
+	}
+	return cfg
+}
+
+func TestValidateWebSocketProxySchedules(t *testing.T) {
+	cfg := validateScheduledProxy(t, `
+  downstream_to_upstream:
+    transforms:
+      - type: drop
+        probability: 0.1
+        schedule:
+          start_after: 10s
+          duration: 30s
+
+  upstream_to_downstream:
+    transforms:
+      - type: duplicate
+        probability: 0.5
+        schedule:
+          start_after_events: 100
+          max_events: 50
+      - type: reorder
+        window: 4
+        schedule:
+          start_after: 60s
+          duration: 15s
+`)
+	up := cfg.DownstreamToUpstream.Transforms
+	down := cfg.UpstreamToDownstream.Transforms
+	if len(up) != 1 || len(down) != 2 {
+		t.Fatalf("unexpected transform counts: %d/%d", len(up), len(down))
+	}
+	for _, tt := range []struct {
+		name string
+		got  *schedule.Config
+		want schedule.Config
+	}{
+		{"drop", up[0].Schedule, schedule.Config{StartAfter: 10 * time.Second, Duration: 30 * time.Second}},
+		{"duplicate", down[0].Schedule, schedule.Config{StartAfterEvents: 100, MaxEvents: 50}},
+		{"reorder", down[1].Schedule, schedule.Config{StartAfter: time.Minute, Duration: 15 * time.Second}},
+	} {
+		if tt.got == nil || *tt.got != tt.want {
+			t.Errorf("%s schedule = %+v, want %+v", tt.name, tt.got, tt.want)
+		}
+	}
+}
+
+func TestValidateWebSocketProxyInvalidSchedules(t *testing.T) {
+	for _, tt := range []struct {
+		name      string
+		direction string
+		raw       string
+		wantErr   string
+	}{
+		{"negative duration", "downstream_to_upstream", "{duration: -1s}", "duration"},
+		{"negative event limit", "upstream_to_downstream", "{max_events: -1}", "max_events"},
+		{"boolean schedule", "downstream_to_upstream", "true", "must be a mapping"},
+		{"conflicting starts", "upstream_to_downstream", "{start_after: 10s, start_after_events: 1}", "mutually exclusive"},
+		{"unknown key", "upstream_to_downstream", "{unknown: 10}", "unknown"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			data := scheduledProxyYAML + fmt.Sprintf(`
+  %s:
+    transforms:
+      - type: drop
+        probability: 0.5
+        schedule: %s
+`, tt.direction, tt.raw)
+			sc, err := Decode(strings.NewReader(data))
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, err = sc.Validate()
+			if err == nil {
+				t.Fatal("expected schedule validation error")
+			}
+			for _, part := range []string{tt.direction, "transforms", "[0]", "schedule", tt.wantErr} {
+				if !strings.Contains(err.Error(), part) {
+					t.Errorf("error %q does not contain %q", err, part)
+				}
+			}
+		})
+	}
+}
+
+func TestValidateWebSocketProxyScheduleWithMatcher(t *testing.T) {
+	cfg := validateScheduledProxy(t, `
+  upstream_to_downstream:
+    transforms:
+      - type: drop
+        probability: 0.5
+        when:
+          type: payload
+          matcher:
+            type: exact
+            expected: '{"type":"notification"}'
+        schedule:
+          start_after: 10s
+          duration: 30s
+`)
+	up := cfg.DownstreamToUpstream.Transforms
+	down := cfg.UpstreamToDownstream.Transforms
+	if len(up) != 0 || len(down) != 1 {
+		t.Fatalf("unexpected transform counts: %d/%d", len(up), len(down))
+	}
+	if down[0].Matcher == nil {
+		t.Fatal("missing payload matcher")
+	}
+	want := schedule.Config{StartAfter: 10 * time.Second, Duration: 30 * time.Second}
+	if got := down[0].Schedule; got == nil || *got != want {
+		t.Errorf("schedule = %+v, want %+v", got, want)
 	}
 }
 

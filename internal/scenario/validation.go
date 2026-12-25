@@ -400,7 +400,16 @@ func validateTransformerStep(
 		return cfg, err
 	}
 
+	rawSchedule, err := params.MapParam(
+		parameters,
+		"schedule",
+	)
+	if err != nil {
+		return cfg, err
+	}
+
 	delete(parameters, "when")
+	delete(parameters, "schedule")
 
 	cfg.Transformer, err = validateTransformer(
 		ComponentConfig{
@@ -420,6 +429,13 @@ func validateTransformerStep(
 
 		if err != nil {
 			return cfg, fmt.Errorf("when: %w", err)
+		}
+	}
+
+	if rawSchedule != nil {
+		cfg.Schedule, err = validateSchedule(rawSchedule)
+		if err != nil {
+			return cfg, fmt.Errorf("schedule: %w", err)
 		}
 	}
 

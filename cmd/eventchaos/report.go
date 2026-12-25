@@ -92,6 +92,19 @@ func printTransformerStats(
 		if err != nil {
 			return err
 		}
+
+		if transformer.Scheduled {
+			_, err := fmt.Fprintf(
+				writer,
+				"    schedule: state=%s, allowed=%d, skipped=%d\n",
+				transformer.ScheduleState,
+				transformer.ScheduleAllowedEvents,
+				transformer.ScheduleSkippedEvents,
+			)
+			if err != nil {
+				return err
+			}
+		}
 	}
 
 	return nil

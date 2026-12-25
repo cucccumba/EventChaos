@@ -51,14 +51,17 @@ EventChaos aims to become a transport-agnostic chaos testing toolkit for recorde
 
 ## M5 — Targeted Chaos Injection
 
-**Status: Planned**
+**Status: In progress**
 
-- [ ] Conditional event matching.
-- [ ] Payload and event metadata filtering.
-- [ ] Logical matcher composition.
-- [ ] Selective application of chaos transformers.
-- [ ] Event-count-based fault schedules.
-- [ ] Time-based fault schedules.
+- [x] Conditional event matching.
+- [x] Payload and event metadata filtering.
+- [x] Logical matcher composition.
+- [x] Selective application of chaos transformers.
+- [x] Event-count-based fault schedules.
+- [x] Time-based fault schedules.
+- [x] Combined event-count and time-based expiration limits.
+- [x] Independent directional fault schedules.
+- [x] Automatic schedule expiration and recovery.
 - [ ] Connection lifecycle-based fault activation.
 
 ## M6 — Scenario Validation & Observability

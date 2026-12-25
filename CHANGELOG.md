@@ -16,6 +16,22 @@ All notable changes to EventChaos will be documented in this file.
 - Per-transformer matching and skipped-event metrics.
 - Matching statistics in text and JSON execution reports.
 - Strict validation of nested matcher configurations.
+- Fault schedules for all supported transformers.
+- Optional `schedule` configuration in declarative YAML scenarios.
+- Event-based activation and expiration using
+  `start_after_events` and `max_events`.
+- Time-based activation and expiration using
+  `start_after` and `duration`.
+- Combined event-count and time-based expiration limits.
+- Independent fault schedules for each transformer and
+  WebSocket proxy direction.
+- Automatic flushing of buffered reorder events upon
+  schedule expiration, including idle streams.
+- Integration of fault schedules with conditional event matching.
+- Per-transformer schedule state and event counters.
+- Schedule statistics in text and JSON execution reports.
+- Runnable examples for event-based fault injection and
+  time-based WebSocket recovery testing.
 
 ### Changed
 
@@ -32,6 +48,10 @@ All notable changes to EventChaos will be documented in this file.
 - Legacy environment-based execution remains supported.
 - Added `conditional`, `matched_events`, and `skipped_events`
   fields to JSON report schema version 1.
+- Existing scenarios without `schedule` retain their original
+  transformation behavior.
+- Schedule statistics are exposed as additional fields
+  in execution reports.
 
 ## [0.1.0-alpha.4] - 2026-12-20
 
