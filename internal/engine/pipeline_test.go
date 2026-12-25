@@ -293,6 +293,218 @@ func TestPipelineInitSchedulesWithoutSchedules(t *testing.T) {
 	}
 }
 
+func newScheduledTestPipeline(t *testing.T, steps ...PipelineStep) *Pipeline {
+	t.Helper()
+	p, err := NewPipelineWithSteps(steps...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	initTestSchedules(t, p, time.Unix(1000, 0))
+	return p
+}
+
+func duplicateTestStage() pipelineTestStage {
+	return pipelineTestStage{name: "duplicate", apply: func(e event.Event) ([]event.Event, error) {
+		return []event.Event{e, e}, nil
+	}}
+}
+
+func checkPipelineOutput(t *testing.T, p *Pipeline, input, want []string) {
+	t.Helper()
+	var output []string
+	emit := func(e event.Event) error {
+		output = append(output, string(e.Payload))
+		return nil
+	}
+	for i, value := range input {
+		e := event.Event{Key: []byte(value), Payload: []byte(value)}
+		if err := p.Process(t.Context(), e, emit); err != nil {
+			t.Fatalf("Process input %d (%q): %v", i, value, err)
+		}
+	}
+	if !slices.Equal(output, want) {
+		t.Errorf("emitted %v, want %v", output, want)
+	}
+}
+
+func TestPipelineScheduledTransformer(t *testing.T) {
+	p := newScheduledTestPipeline(t, PipelineStep{
+		Transformer: duplicateTestStage(),
+		Schedule:    &schedule.Config{StartAfterEvents: 2, MaxEvents: 2},
+	})
+	checkPipelineOutput(t, p,
+		[]string{"A", "B", "C", "D", "E"},
+		[]string{"A", "B", "C", "C", "D", "D", "E"},
+	)
+	stats := p.Stats()[0]
+	if stats.InputEvents != 2 || stats.OutputEvents != 4 {
+		t.Errorf("stage input/output = %d/%d, want 2/4", stats.InputEvents, stats.OutputEvents)
+	}
+	if got := p.schedules[0].State(); got != schedule.Expired {
+		t.Errorf("state = %v, want Expired", got)
+	}
+}
+
+func TestPipelineScheduleWithoutInitialization(t *testing.T) {
+	p, err := NewPipelineWithSteps(PipelineStep{
+		Transformer: pipelineTestStage{name: "unused", apply: func(event.Event) ([]event.Event, error) {
+			t.Fatal("Apply called before schedule initialization")
+			return nil, nil
+		}},
+		Schedule: &schedule.Config{MaxEvents: 1},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = p.Process(t.Context(), event.Event{ID: "A"}, func(event.Event) error {
+		t.Fatal("emit called before schedule initialization")
+		return nil
+	})
+	if err == nil || !strings.Contains(err.Error(), "schedules are not initialized") {
+		t.Fatalf("Process error = %v, want uninitialized schedules error", err)
+	}
+}
+
+func TestPipelineWithoutSchedule(t *testing.T) {
+	p := NewPipeline(duplicateTestStage())
+	checkPipelineOutput(t, p,
+		[]string{"A", "B", "C"},
+		[]string{"A", "A", "B", "B", "C", "C"},
+	)
+}
+
+type recordingTestMatcher struct {
+	calls []string
+}
+
+func (m *recordingTestMatcher) Validate() error { return nil }
+
+func (m *recordingTestMatcher) Match(e event.Event) bool {
+	m.calls = append(m.calls, string(e.Key))
+	return true
+}
+
+func TestPipelineScheduleBeforeMatcher(t *testing.T) {
+	m := &recordingTestMatcher{}
+	p := newScheduledTestPipeline(t, PipelineStep{
+		Transformer: duplicateTestStage(),
+		Matcher:     m,
+		Schedule:    &schedule.Config{StartAfterEvents: 2, MaxEvents: 2},
+	})
+	checkPipelineOutput(t, p,
+		[]string{"A", "B", "C", "D", "E"},
+		[]string{"A", "B", "C", "C", "D", "D", "E"},
+	)
+	if want := []string{"C", "D"}; !slices.Equal(m.calls, want) {
+		t.Errorf("matcher called for %v, want %v", m.calls, want)
+	}
+}
+
+func TestPipelineScheduleCountsUnmatchedEvents(t *testing.T) {
+	p := newScheduledTestPipeline(t, PipelineStep{
+		Transformer: duplicateTestStage(),
+		Matcher:     matcher.KeyMatcher{Matcher: matcher.ExactMatcher{Expected: []byte("A")}},
+		Schedule:    &schedule.Config{MaxEvents: 3},
+	})
+	checkPipelineOutput(t, p,
+		[]string{"A", "B", "B", "A", "A"},
+		[]string{"A", "A", "B", "B", "A", "A"},
+	)
+}
+
+func TestPipelineIndependentSchedules(t *testing.T) {
+	suffix := func(name string) pipelineTestStage {
+		return pipelineTestStage{name: name, apply: func(e event.Event) ([]event.Event, error) {
+			e.Payload = []byte(string(e.Payload) + "-" + name)
+			return []event.Event{e}, nil
+		}}
+	}
+	p := newScheduledTestPipeline(t,
+		PipelineStep{Transformer: suffix("A"), Schedule: &schedule.Config{MaxEvents: 2}},
+		PipelineStep{Transformer: suffix("B"), Schedule: &schedule.Config{StartAfterEvents: 1, MaxEvents: 2}},
+	)
+	checkPipelineOutput(t, p,
+		[]string{"1", "2", "3", "4"},
+		[]string{"1-A", "2-A-B", "3-B", "4"},
+	)
+}
+
+func TestPipelineScheduleCountsDuplicates(t *testing.T) {
+	dropAll := pipelineTestStage{name: "drop", apply: func(event.Event) ([]event.Event, error) {
+		return nil, nil
+	}}
+	p := newScheduledTestPipeline(t,
+		PipelineStep{Transformer: duplicateTestStage()},
+		PipelineStep{Transformer: dropAll, Schedule: &schedule.Config{StartAfterEvents: 1, MaxEvents: 2}},
+	)
+	checkPipelineOutput(t, p,
+		[]string{"A", "B", "C"},
+		[]string{"A", "B", "C", "C"},
+	)
+}
+
+func TestPipelineScheduleIgnoresDroppedEvents(t *testing.T) {
+	filter := pipelineTestStage{name: "filter", apply: func(e event.Event) ([]event.Event, error) {
+		if key := string(e.Key); key == "A" || key == "B" {
+			return nil, nil
+		}
+		return []event.Event{e}, nil
+	}}
+	p := newScheduledTestPipeline(t,
+		PipelineStep{Transformer: filter},
+		PipelineStep{Transformer: duplicateTestStage(), Schedule: &schedule.Config{MaxEvents: 1}},
+	)
+	checkPipelineOutput(t, p,
+		[]string{"A", "B", "C", "D", "E"},
+		[]string{"C", "C", "D", "E"},
+	)
+}
+
+func TestPipelineExpiredScheduleBypass(t *testing.T) {
+	p := newScheduledTestPipeline(t, PipelineStep{
+		Transformer: pipelineTestStage{name: "expired", apply: func(event.Event) ([]event.Event, error) {
+			t.Fatal("Apply called after schedule expiration")
+			return nil, nil
+		}},
+		Schedule: &schedule.Config{Duration: time.Minute},
+	})
+	input := event.Event{ID: "original", Key: []byte("A"), Payload: []byte("data")}
+	calls := 0
+	err := p.Process(t.Context(), input, func(got event.Event) error {
+		calls++
+		if !got.Equal(input) {
+			t.Errorf("emitted %+v, want %+v", got, input)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if calls != 1 {
+		t.Errorf("emit called %d times, want 1", calls)
+	}
+	if got := p.schedules[0].State(); got != schedule.Expired {
+		t.Errorf("state = %v, want Expired", got)
+	}
+}
+
+func TestPipelineSchedulePreservesMatcherStats(t *testing.T) {
+	p := newScheduledTestPipeline(t, PipelineStep{
+		Transformer: duplicateTestStage(),
+		Matcher:     matcher.KeyMatcher{Matcher: matcher.ExactMatcher{Expected: []byte("A")}},
+		Schedule:    &schedule.Config{StartAfterEvents: 1, MaxEvents: 3},
+	})
+	checkPipelineOutput(t, p,
+		[]string{"A", "A", "B", "A", "A"},
+		[]string{"A", "A", "A", "B", "A", "A", "A"},
+	)
+	stats := p.Stats()[0]
+	if stats.MatchedEvents != 2 || stats.SkippedEvents != 1 ||
+		stats.InputEvents != 2 || stats.OutputEvents != 4 || stats.ApplyErrors != 0 {
+		t.Errorf("want 2 matched, 1 skipped, 2 inputs, 4 outputs and no apply errors, got %+v", stats)
+	}
+}
+
 func TestPipelineCopiesSteps(t *testing.T) {
 	steps := []PipelineStep{{Transformer: pipelineTestStage{
 		name: "original",

@@ -103,6 +103,19 @@ func (p *Pipeline) processFrom(
 	step := p.steps[index]
 	stats := &p.stats[index]
 
+	if step.Schedule != nil {
+		allowed, err := p.allowScheduledEvent(index, time.Now())
+		if err != nil {
+			return err
+		}
+
+		if !allowed {
+			return p.processFrom(
+				ctx, index+1, e, emit,
+			)
+		}
+	}
+
 	if step.Matcher != nil {
 		if !step.Matcher.Match(e) {
 			stats.SkippedEvents++
@@ -283,4 +296,18 @@ func (p *Pipeline) initSchedules(startedAt time.Time) error {
 	p.schedules = schedules
 
 	return nil
+}
+
+func (p *Pipeline) allowScheduledEvent(
+	index int,
+	now time.Time,
+) (bool, error) {
+	if p.schedules == nil {
+		return false, fmt.Errorf(
+			"step %d: schedules are not initialized",
+			index,
+		)
+	}
+
+	return p.schedules[index].AllowEvent(now), nil
 }
