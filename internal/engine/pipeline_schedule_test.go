@@ -1,7 +1,10 @@
 package engine
 
 import (
+	"context"
+	"errors"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -217,4 +220,196 @@ func TestScheduledReorderDurationExpiration(t *testing.T) {
 	if got := r.p.schedules[0].State(); got != schedule.Expired {
 		t.Errorf("state = %v, want Expired", got)
 	}
+}
+
+func unexpectedEmit(t *testing.T) func(event.Event) error {
+	return func(e event.Event) error {
+		t.Fatalf("unexpected emission of event %q", e.ID)
+		return nil
+	}
+}
+
+func checkScheduledFailure(t *testing.T, p *Pipeline, err, failure error, want ...TransformerStats) {
+	t.Helper()
+	if !errors.Is(err, failure) {
+		t.Fatalf("Process error = %v, want %v", err, failure)
+	}
+	if got := p.schedules[0].State(); got != schedule.Expired {
+		t.Errorf("schedule state = %v, want Expired", got)
+	}
+	if got := p.Stats(); !slices.Equal(got, want) {
+		t.Errorf("stats = %+v, want %+v", got, want)
+	}
+}
+
+func bufferedTestStage(events []event.Event, flushErr error) pipelineTestStage {
+	return pipelineTestStage{
+		name: "buffered",
+		apply: func(event.Event) ([]event.Event, error) {
+			return nil, nil
+		},
+		flush: func() ([]event.Event, error) {
+			return events, flushErr
+		},
+	}
+}
+
+func TestScheduledApplyErrorPreventsFlush(t *testing.T) {
+	failure := errors.New("apply failed")
+	stage := pipelineTestStage{
+		name: "failing",
+		apply: func(event.Event) ([]event.Event, error) {
+			return nil, failure
+		},
+		flush: func() ([]event.Event, error) {
+			t.Fatal("Flush called after Apply failure")
+			return nil, nil
+		},
+	}
+	p := newScheduledTestPipeline(t, PipelineStep{
+		Transformer: stage,
+		Schedule:    &schedule.Config{MaxEvents: 1},
+	})
+	err := p.Process(t.Context(), event.Event{ID: "A"}, unexpectedEmit(t))
+	checkScheduledFailure(t, p, err, failure,
+		TransformerStats{Name: "failing", InputEvents: 1, ApplyErrors: 1},
+	)
+}
+
+func TestScheduledFlushError(t *testing.T) {
+	failure := errors.New("flush failed")
+	p := newScheduledTestPipeline(t, PipelineStep{
+		Transformer: bufferedTestStage(nil, failure),
+		Schedule:    &schedule.Config{MaxEvents: 1},
+	})
+	err := p.Process(t.Context(), event.Event{ID: "A"}, unexpectedEmit(t))
+	checkScheduledFailure(t, p, err, failure,
+		TransformerStats{Name: "buffered", InputEvents: 1, FlushErrors: 1},
+	)
+	if !strings.Contains(err.Error(), "flush transformer 0 (buffered)") {
+		t.Errorf("missing flush stage index or name in %q", err)
+	}
+}
+
+func TestScheduledFlushErrorPreventsBypass(t *testing.T) {
+	failure := errors.New("flush failed")
+	p := newScheduledTestPipeline(t, PipelineStep{
+		Transformer: bufferedTestStage(nil, failure),
+		Matcher:     matcher.KeyMatcher{Matcher: matcher.ExactMatcher{Expected: []byte("match")}},
+		Schedule:    &schedule.Config{MaxEvents: 2},
+	})
+	emit := unexpectedEmit(t)
+	if err := p.Process(t.Context(), event.Event{ID: "A", Key: []byte("match")}, emit); err != nil {
+		t.Fatal(err)
+	}
+	err := p.Process(t.Context(), event.Event{ID: "X", Key: []byte("other")}, emit)
+	checkScheduledFailure(t, p, err, failure, TransformerStats{
+		Name: "buffered", Conditional: true, MatchedEvents: 1, SkippedEvents: 1,
+		InputEvents: 1, FlushErrors: 1,
+	})
+}
+
+func TestScheduledFlushEmitError(t *testing.T) {
+	failure := errors.New("emit failed")
+	events := []event.Event{{ID: "A"}, {ID: "B"}, {ID: "C"}}
+	p := newScheduledTestPipeline(t, PipelineStep{
+		Transformer: bufferedTestStage(events, nil),
+		Schedule:    &schedule.Config{MaxEvents: 1},
+	})
+	calls := 0
+	err := p.Process(t.Context(), event.Event{ID: "input"}, func(e event.Event) error {
+		calls++
+		if e.ID != "A" {
+			t.Errorf("emit received %q, want A", e.ID)
+		}
+		return failure
+	})
+	if calls != 1 {
+		t.Errorf("emit called %d times, want 1", calls)
+	}
+	checkScheduledFailure(t, p, err, failure,
+		TransformerStats{Name: "buffered", InputEvents: 1, OutputEvents: 3},
+	)
+}
+
+func TestScheduledFlushDownstreamError(t *testing.T) {
+	failure := errors.New("downstream apply failed")
+	events := []event.Event{{ID: "A"}, {ID: "B"}, {ID: "C"}}
+	calls := 0
+	downstream := pipelineTestStage{
+		name: "failing",
+		apply: func(e event.Event) ([]event.Event, error) {
+			calls++
+			if e.ID != "A" {
+				t.Errorf("downstream received %q, want A", e.ID)
+			}
+			return nil, failure
+		},
+	}
+	p := newScheduledTestPipeline(t,
+		PipelineStep{Transformer: bufferedTestStage(events, nil), Schedule: &schedule.Config{MaxEvents: 1}},
+		PipelineStep{Transformer: downstream},
+	)
+	err := p.Process(t.Context(), event.Event{ID: "input"}, unexpectedEmit(t))
+	if calls != 1 {
+		t.Errorf("downstream Apply called %d times, want 1", calls)
+	}
+	checkScheduledFailure(t, p, err, failure,
+		TransformerStats{Name: "buffered", InputEvents: 1, OutputEvents: 3},
+		TransformerStats{Name: "failing", InputEvents: 1, ApplyErrors: 1},
+	)
+}
+
+func TestScheduledFlushCancellation(t *testing.T) {
+	ctx, cancel := context.WithCancelCause(t.Context())
+	defer cancel(nil)
+	failure := errors.New("processing cancelled")
+	stage := pipelineTestStage{
+		name: "cancelling",
+		apply: func(event.Event) ([]event.Event, error) {
+			cancel(failure)
+			return nil, nil
+		},
+		flush: func() ([]event.Event, error) {
+			t.Fatal("Flush called after cancellation")
+			return nil, nil
+		},
+	}
+	p := newScheduledTestPipeline(t, PipelineStep{
+		Transformer: stage,
+		Schedule:    &schedule.Config{MaxEvents: 1},
+	})
+	err := p.Process(ctx, event.Event{ID: "A"}, unexpectedEmit(t))
+	checkScheduledFailure(t, p, err, failure,
+		TransformerStats{Name: "cancelling", InputEvents: 1},
+	)
+}
+
+func TestScheduledDownstreamErrorPreventsFlush(t *testing.T) {
+	failure := errors.New("downstream apply failed")
+	first := pipelineTestStage{
+		name: "first",
+		apply: func(e event.Event) ([]event.Event, error) {
+			return []event.Event{e}, nil
+		},
+		flush: func() ([]event.Event, error) {
+			t.Fatal("Flush called after downstream failure")
+			return nil, nil
+		},
+	}
+	downstream := pipelineTestStage{
+		name: "failing",
+		apply: func(event.Event) ([]event.Event, error) {
+			return nil, failure
+		},
+	}
+	p := newScheduledTestPipeline(t,
+		PipelineStep{Transformer: first, Schedule: &schedule.Config{MaxEvents: 1}},
+		PipelineStep{Transformer: downstream},
+	)
+	err := p.Process(t.Context(), event.Event{ID: "A"}, unexpectedEmit(t))
+	checkScheduledFailure(t, p, err, failure,
+		TransformerStats{Name: "first", InputEvents: 1, OutputEvents: 1},
+		TransformerStats{Name: "failing", InputEvents: 1, ApplyErrors: 1},
+	)
 }
