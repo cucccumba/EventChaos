@@ -31,6 +31,15 @@ func startScheduleProxy(
 	directions string,
 ) *scheduleProxyTest {
 	t.Helper()
+	cfg, accepted := prepareScheduleProxy(t, directions)
+	return startValidatedScheduleProxy(t, cfg, accepted)
+}
+
+func prepareScheduleProxy(
+	t *testing.T,
+	directions string,
+) (*scenario.ValidatedScenario, <-chan *ws.Conn) {
+	t.Helper()
 
 	url, accepted := wsutil.NewServer(t)
 
@@ -62,7 +71,15 @@ proxy:
 	if err != nil {
 		t.Fatal(err)
 	}
+	return cfg, accepted
+}
 
+func startValidatedScheduleProxy(
+	t *testing.T,
+	cfg *scenario.ValidatedScenario,
+	accepted <-chan *ws.Conn,
+) *scheduleProxyTest {
+	t.Helper()
 	ctx, timeout := context.WithTimeout(
 		t.Context(),
 		5*time.Second,
@@ -241,6 +258,76 @@ func TestScheduleProxyPassthrough(t *testing.T) {
 		reverse.PublishedEvents != 2 {
 		t.Errorf("unexpected reverse stats: %+v", reverse)
 	}
+}
+
+const sessionDuplicateDirection = `
+  downstream_to_upstream:
+    transforms:
+      - type: duplicate
+        probability: 1
+        schedule:
+          start_after_events: 1
+          max_events: 2
+`
+
+func checkFullDuplicateSession(t *testing.T, p *scheduleProxyTest) {
+	t.Helper()
+	p.send(t, p.client, "A", "B", "C", "D")
+	p.expect(t, p.upstream, "A", "B", "B", "C", "C", "D")
+
+	stats := p.stop(t).ProxyStats.DownstreamToUpstream.Stats
+	checkScheduledStats(t, stats, 4, 6, 1)
+	tr := stats.Transformers[0]
+	if !tr.Scheduled || tr.ScheduleState != "expired" ||
+		tr.ScheduleAllowedEvents != 2 || tr.ScheduleSkippedEvents != 2 ||
+		tr.InputEvents != 2 || tr.OutputEvents != 4 || tr.AddedEvents != 2 {
+		t.Errorf("unexpected duplicate stats: %+v", tr)
+	}
+}
+
+func TestScheduleProxyFreshEventSchedulePerSession(t *testing.T) {
+	cfg, accepted := prepareScheduleProxy(t, sessionDuplicateDirection)
+	for _, name := range []string{"first", "second"} {
+		t.Run(name, func(t *testing.T) {
+			p := startValidatedScheduleProxy(t, cfg, accepted)
+			checkFullDuplicateSession(t, p)
+		})
+	}
+}
+
+func TestScheduleProxyFreshTimedSchedulePerSession(t *testing.T) {
+	cfg, accepted := prepareScheduleProxy(t, idleReorderDirection)
+	for _, name := range []string{"first", "second"} {
+		t.Run(name, func(t *testing.T) {
+			p := startValidatedScheduleProxy(t, cfg, accepted)
+			p.send(t, p.upstream, "A", "B", "C")
+			p.expectReordered(t, p.client, "A", "B", "C")
+			p.send(t, p.upstream, "D")
+			p.expect(t, p.client, "D")
+
+			stats := p.stop(t).ProxyStats.UpstreamToDownstream.Stats
+			checkIdleReorderStats(t, stats, 3, 1, 3)
+		})
+	}
+}
+
+func TestScheduleProxyFreshScheduleAfterEarlyCancellation(t *testing.T) {
+	cfg, accepted := prepareScheduleProxy(t, sessionDuplicateDirection)
+	first := startValidatedScheduleProxy(t, cfg, accepted)
+	first.send(t, first.client, "A", "B")
+	first.expect(t, first.upstream, "A", "B", "B")
+
+	stats := first.stop(t).ProxyStats.DownstreamToUpstream.Stats
+	checkScheduledStats(t, stats, 2, 3, 1)
+	tr := stats.Transformers[0]
+	if !tr.Scheduled || tr.ScheduleState != "active" ||
+		tr.ScheduleAllowedEvents != 1 || tr.ScheduleSkippedEvents != 1 ||
+		tr.InputEvents != 1 || tr.OutputEvents != 2 || tr.AddedEvents != 1 {
+		t.Errorf("unexpected duplicate stats at cancellation: %+v", tr)
+	}
+
+	second := startValidatedScheduleProxy(t, cfg, accepted)
+	checkFullDuplicateSession(t, second)
 }
 
 func TestScheduleProxyForwardDuplicate(t *testing.T) {
@@ -519,15 +606,16 @@ func TestScheduleProxyTimedSyncDelayRecovery(t *testing.T) {
 
 	ticker := time.NewTicker(50 * time.Millisecond)
 	defer ticker.Stop()
-	// The engine starts between proxy setup and receipt of the first pong.
-	// Count only pairs known to fall entirely within one phase.
+	// The engine starts between proxy setup and receipt of the first notification.
+	// Count only notifications known to fall entirely within one phase.
 	var latestStart time.Time
 	var warmup, active, recovered, total uint64
 	for id := 1; recovered < 3; id++ {
 		n, sent := p.sendTimedPair(t, ticker, id)
-		p.expect(t, p.client, n, pongMessage)
-		total++
+		p.expect(t, p.client, n)
 		received := time.Now()
+		p.expect(t, p.client, pongMessage)
+		total++
 		if id == 1 {
 			latestStart = received
 		}
@@ -537,6 +625,9 @@ func TestScheduleProxyTimedSyncDelayRecovery(t *testing.T) {
 		case sent.After(latestStart.Add(1500 * time.Millisecond)):
 			recovered++
 		case sent.After(latestStart.Add(500*time.Millisecond)) && received.Before(earliestStart.Add(1500*time.Millisecond)):
+			if elapsed := received.Sub(sent); elapsed < 25*time.Millisecond {
+				t.Fatalf("notification %d delivered too early: %v", id, elapsed)
+			}
 			active++
 		}
 	}
