@@ -118,12 +118,17 @@ func TestSinkPublishWithoutClient(t *testing.T) {
 }
 
 func TestSinkPingPong(t *testing.T) {
-	ctx, _, conn := newConnectedTestSink(t)
+	ctx, sink, conn := newConnectedTestSink(t)
 
 	conn.CloseRead(ctx)
 
 	if err := conn.Ping(ctx); err != nil {
 		t.Fatalf("ping failed: %v", err)
+	}
+
+	// Finish the close handshake before t.Context cancels the client's reader.
+	if err := sink.Close(); err != nil {
+		t.Fatalf("close after ping: %v", err)
 	}
 }
 
