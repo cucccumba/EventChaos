@@ -188,6 +188,236 @@ func TestAdvanceScheduleDoesNotConsumeEvents(t *testing.T) {
 	}
 }
 
+type flushCalls struct {
+	full  int
+	timed int
+}
+
+func newScheduledTimedStage(deadline time.Time) (*pipelineTestTimedStage, *flushCalls) {
+	calls := &flushCalls{}
+	stage := &pipelineTestTimedStage{deadline: deadline, active: true}
+	stage.pipelineTestStage = pipelineTestStage{
+		name: "timed",
+		flush: func() ([]event.Event, error) {
+			calls.full++
+			stage.active = false
+			return nil, nil
+		},
+	}
+	stage.flushDue = func(time.Time) ([]event.Event, error) {
+		calls.timed++
+		stage.active = false
+		return nil, nil
+	}
+	return stage, calls
+}
+
+func TestPipelineOverlappingDeadlines(t *testing.T) {
+	startedAt := time.Unix(1000, 0)
+	tests := []struct {
+		name             string
+		scheduleDuration time.Duration
+		transformerDelay time.Duration
+		now              time.Duration
+		wantCalls        flushCalls
+		wantState        schedule.State
+	}{
+		{
+			name:             "neither deadline reached",
+			scheduleDuration: 30 * time.Second,
+			transformerDelay: 10 * time.Second,
+			now:              5 * time.Second,
+			wantCalls:        flushCalls{},
+			wantState:        schedule.Active,
+		},
+		{
+			name:             "transformer deadline first",
+			scheduleDuration: 30 * time.Second,
+			transformerDelay: 10 * time.Second,
+			now:              10 * time.Second,
+			wantCalls:        flushCalls{timed: 1},
+			wantState:        schedule.Active,
+		},
+		{
+			name:             "schedule deadline first",
+			scheduleDuration: 10 * time.Second,
+			transformerDelay: 30 * time.Second,
+			now:              10 * time.Second,
+			wantCalls:        flushCalls{full: 1},
+			wantState:        schedule.Expired,
+		},
+		{
+			name:             "equal deadlines",
+			scheduleDuration: 10 * time.Second,
+			transformerDelay: 10 * time.Second,
+			now:              10 * time.Second,
+			wantCalls:        flushCalls{full: 1},
+			wantState:        schedule.Expired,
+		},
+		{
+			name:             "both overdue schedule first",
+			scheduleDuration: 10 * time.Second,
+			transformerDelay: 15 * time.Second,
+			now:              20 * time.Second,
+			wantCalls:        flushCalls{full: 1},
+			wantState:        schedule.Expired,
+		},
+		{
+			name:             "both overdue transformer first",
+			scheduleDuration: 15 * time.Second,
+			transformerDelay: 10 * time.Second,
+			now:              20 * time.Second,
+			wantCalls:        flushCalls{full: 1},
+			wantState:        schedule.Expired,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			stage, calls := newScheduledTimedStage(startedAt.Add(tt.transformerDelay))
+			p := newScheduledTestPipeline(t, PipelineStep{
+				Transformer: stage,
+				Schedule:    &schedule.Config{Duration: tt.scheduleDuration},
+			})
+			now := startedAt.Add(tt.now)
+			if err := p.FlushDue(t.Context(), now, unexpectedEmit(t)); err != nil {
+				t.Fatal(err)
+			}
+			if *calls != tt.wantCalls {
+				t.Errorf("flush calls = %+v, want %+v", *calls, tt.wantCalls)
+			}
+			if got := p.schedules[0].State(); got != tt.wantState {
+				t.Errorf("schedule state = %v, want %v", got, tt.wantState)
+			}
+			if next, ok := p.NextFlushAt(); ok && !next.After(now) {
+				t.Errorf("deadline %v still due after FlushDue(%v)", next, now)
+			}
+		})
+	}
+}
+
+func TestPipelineScheduleDeadlineClearedAfterFlush(t *testing.T) {
+	startedAt := time.Unix(1000, 0)
+	stage, calls := newScheduledTimedStage(startedAt.Add(30 * time.Second))
+	p := newScheduledTestPipeline(t, PipelineStep{
+		Transformer: stage,
+		Schedule:    &schedule.Config{Duration: 10 * time.Second},
+	})
+	checkNextFlushAt(t, p, startedAt.Add(10*time.Second), true)
+	want := flushCalls{full: 1}
+	for _, offset := range []time.Duration{10 * time.Second, 40 * time.Second} {
+		if err := p.FlushDue(t.Context(), startedAt.Add(offset), unexpectedEmit(t)); err != nil {
+			t.Fatal(err)
+		}
+		if *calls != want {
+			t.Errorf("at %v: flush calls = %+v, want %+v", offset, *calls, want)
+		}
+		checkNextFlushAt(t, p, time.Time{}, false)
+	}
+}
+
+func TestPipelineTimedFlushPreservesScheduleDeadline(t *testing.T) {
+	startedAt := time.Unix(1000, 0)
+	transformerDeadline := startedAt.Add(10 * time.Second)
+	scheduleDeadline := startedAt.Add(30 * time.Second)
+	stage, calls := newScheduledTimedStage(transformerDeadline)
+	p := newScheduledTestPipeline(t, PipelineStep{
+		Transformer: stage,
+		Schedule:    &schedule.Config{Duration: 30 * time.Second},
+	})
+	for _, tt := range []struct {
+		offset    time.Duration
+		wantCalls flushCalls
+		wantNext  time.Time
+	}{
+		{0, flushCalls{}, transformerDeadline},
+		{10 * time.Second, flushCalls{timed: 1}, scheduleDeadline},
+		{20 * time.Second, flushCalls{timed: 1}, scheduleDeadline},
+		{30 * time.Second, flushCalls{full: 1, timed: 1}, time.Time{}},
+		{40 * time.Second, flushCalls{full: 1, timed: 1}, time.Time{}},
+	} {
+		if err := p.FlushDue(t.Context(), startedAt.Add(tt.offset), unexpectedEmit(t)); err != nil {
+			t.Fatal(err)
+		}
+		if *calls != tt.wantCalls {
+			t.Errorf("at %v: flush calls = %+v, want %+v", tt.offset, *calls, tt.wantCalls)
+		}
+		checkNextFlushAt(t, p, tt.wantNext, !tt.wantNext.IsZero())
+	}
+}
+
+func TestPipelineMultipleDueStages(t *testing.T) {
+	startedAt := time.Unix(1000, 0)
+	stages := []struct {
+		scheduleDuration time.Duration
+		transformerDelay time.Duration
+		wantCalls        flushCalls
+		wantState        schedule.State
+	}{
+		{10 * time.Second, 30 * time.Second, flushCalls{full: 1}, schedule.Expired},
+		{30 * time.Second, 10 * time.Second, flushCalls{timed: 1}, schedule.Active},
+		{10 * time.Second, 10 * time.Second, flushCalls{full: 1}, schedule.Expired},
+		{40 * time.Second, 50 * time.Second, flushCalls{}, schedule.Active},
+	}
+	steps := make([]PipelineStep, len(stages))
+	calls := make([]*flushCalls, len(stages))
+	for i, s := range stages {
+		steps[i].Transformer, calls[i] = newScheduledTimedStage(startedAt.Add(s.transformerDelay))
+		steps[i].Schedule = &schedule.Config{Duration: s.scheduleDuration}
+	}
+	p := newScheduledTestPipeline(t, steps...)
+	if err := p.FlushDue(t.Context(), startedAt.Add(10*time.Second), unexpectedEmit(t)); err != nil {
+		t.Fatal(err)
+	}
+	for i, s := range stages {
+		if *calls[i] != s.wantCalls {
+			t.Errorf("stage %d: flush calls = %+v, want %+v", i, *calls[i], s.wantCalls)
+		}
+		if got := p.schedules[i].State(); got != s.wantState {
+			t.Errorf("stage %d: schedule state = %v, want %v", i, got, s.wantState)
+		}
+	}
+	checkNextFlushAt(t, p, startedAt.Add(30*time.Second), true)
+}
+
+func TestScheduledReorderClearsOverdueDeadline(t *testing.T) {
+	window, err := reorder.NewWithFlushTimeout(5, 42, 10*time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := window.Apply(t.Context(), event.Event{ID: "A"}); err != nil {
+		t.Fatal(err)
+	}
+	deadline, ok := window.NextFlushAt()
+	if !ok {
+		t.Fatal("expected active reorder deadline")
+	}
+	// Anchor the schedule to the actual buffer deadline so both are overdue without waiting.
+	p, err := NewPipelineWithSteps(PipelineStep{
+		Transformer: window,
+		Schedule:    &schedule.Config{Duration: 15 * time.Second},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	initTestSchedules(t, p, deadline.Add(-10*time.Second))
+	checkNextFlushAt(t, p, deadline, true)
+	r := &conditionalReorderTest{p: p}
+	now := deadline.Add(10 * time.Second)
+	if err := p.FlushDue(t.Context(), now, r.emit); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(r.ids, []string{"A"}) {
+		t.Fatalf("emitted %v, want [A]", r.ids)
+	}
+	if _, ok := window.NextFlushAt(); ok {
+		t.Fatal("reorder deadline still active after schedule flush")
+	}
+	checkNextFlushAt(t, p, time.Time{}, false)
+	if err := p.FlushDue(t.Context(), now, unexpectedEmit(t)); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func newReorderWindow(t *testing.T, size int) *reorder.Transformer {
 	t.Helper()
 	window, err := reorder.New(size, 42)
@@ -396,6 +626,234 @@ func TestScheduledReorderDurationExpiration(t *testing.T) {
 	}
 }
 
+func newDurationReorderTest(t *testing.T, m matcher.EventMatcher, downstream ...PipelineStep) (*conditionalReorderTest, time.Time) {
+	t.Helper()
+	steps := []PipelineStep{{
+		Transformer: newReorderWindow(t, 5),
+		Matcher:     m,
+		Schedule:    &schedule.Config{Duration: time.Hour},
+	}}
+	p, err := NewPipelineWithSteps(append(steps, downstream...)...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	startedAt := time.Now()
+	initTestSchedules(t, p, startedAt)
+	return &conditionalReorderTest{p: p}, startedAt
+}
+
+func TestScheduledReorderFlushDue(t *testing.T) {
+	r, startedAt := newDurationReorderTest(t, nil)
+	r.process(t, "", "A", "B", "C")
+	if len(r.ids) != 0 {
+		t.Fatalf("unexpected output before deadline: %v", r.ids)
+	}
+	if got := r.p.Stats()[0].BufferedEvents; got != 3 {
+		t.Fatalf("buffered events = %d, want 3", got)
+	}
+
+	deadline := startedAt.Add(time.Hour)
+	checkNextFlushAt(t, r.p, deadline, true)
+	if err := r.p.FlushDue(t.Context(), deadline, r.emit); err != nil {
+		t.Fatal(err)
+	}
+	checkReorderedIDs(t, r.ids, 3, "A", "B", "C")
+	checkNextFlushAt(t, r.p, time.Time{}, false)
+	if got := r.p.schedules[0].State(); got != schedule.Expired {
+		t.Errorf("state = %v, want Expired", got)
+	}
+	stats := r.p.Stats()[0]
+	if stats.InputEvents != 3 || stats.OutputEvents != 3 || stats.BufferedEvents != 0 {
+		t.Errorf("unexpected reorder stats: %+v", stats)
+	}
+}
+
+func TestScheduledReorderFlushDueBeforeDeadline(t *testing.T) {
+	r, startedAt := newDurationReorderTest(t, nil)
+	r.process(t, "", "A", "B", "C")
+	deadline := startedAt.Add(time.Hour)
+	if err := r.p.FlushDue(t.Context(), deadline.Add(-time.Nanosecond), r.emit); err != nil {
+		t.Fatal(err)
+	}
+	if len(r.ids) != 0 {
+		t.Errorf("unexpected output before deadline: %v", r.ids)
+	}
+	if got := r.p.schedules[0].State(); got != schedule.Active {
+		t.Errorf("state = %v, want Active", got)
+	}
+	stats := r.p.Stats()[0]
+	if stats.InputEvents != 3 || stats.OutputEvents != 0 || stats.BufferedEvents != 3 {
+		t.Errorf("unexpected stats before deadline: %+v", stats)
+	}
+	checkNextFlushAt(t, r.p, deadline, true)
+}
+
+func TestScheduledReorderFlushDueOnlyOnce(t *testing.T) {
+	r, startedAt := newDurationReorderTest(t, nil)
+	r.process(t, "", "A", "B", "C")
+	for _, offset := range []time.Duration{time.Hour, time.Hour, 2 * time.Hour, 3 * time.Hour} {
+		if err := r.p.FlushDue(t.Context(), startedAt.Add(offset), r.emit); err != nil {
+			t.Fatal(err)
+		}
+		checkReorderedIDs(t, r.ids, 3, "A", "B", "C")
+	}
+	if err := r.p.Flush(t.Context(), r.emit); err != nil {
+		t.Fatal(err)
+	}
+	checkReorderedIDs(t, r.ids, 3, "A", "B", "C")
+	if got := r.p.Stats()[0].OutputEvents; got != 3 {
+		t.Errorf("output events = %d, want 3", got)
+	}
+}
+
+func TestScheduledReorderFlushDueDownstream(t *testing.T) {
+	r, startedAt := newDurationReorderTest(t, nil, PipelineStep{Transformer: duplicateTestStage()})
+	r.process(t, "", "A", "B", "C")
+	if len(r.ids) != 0 {
+		t.Fatalf("unexpected output before deadline: %v", r.ids)
+	}
+	if err := r.p.FlushDue(t.Context(), startedAt.Add(time.Hour), r.emit); err != nil {
+		t.Fatal(err)
+	}
+	checkReorderedIDs(t, r.ids, 6, "A", "A", "B", "B", "C", "C")
+	for i := 0; i < len(r.ids); i += 2 {
+		if r.ids[i] != r.ids[i+1] {
+			t.Fatalf("expected adjacent duplicates, got %v", r.ids)
+		}
+	}
+	stats := r.p.Stats()
+	for i, wantOutput := range []uint64{3, 6} {
+		stage := stats[i]
+		if stage.InputEvents != 3 || stage.OutputEvents != wantOutput ||
+			stage.BufferedEvents != 0 || stage.FlushErrors != 0 {
+			t.Errorf("unexpected stage %d stats: %+v", i, stage)
+		}
+	}
+}
+
+func TestScheduledReorderFlushDueWithMatcher(t *testing.T) {
+	r, startedAt := newDurationReorderTest(t, matcher.KeyMatcher{
+		Matcher: matcher.ExactMatcher{Expected: []byte("match")},
+	})
+	r.process(t, "match", "A")
+	r.process(t, "other", "X")
+	r.process(t, "match", "B")
+	r.process(t, "other", "Y")
+	if !slices.Equal(r.ids, []string{"X", "Y"}) {
+		t.Fatalf("before deadline: emitted %v, want [X Y]", r.ids)
+	}
+	if got := r.p.Stats()[0].BufferedEvents; got != 2 {
+		t.Fatalf("buffered events = %d, want 2", got)
+	}
+	if err := r.p.FlushDue(t.Context(), startedAt.Add(time.Hour), r.emit); err != nil {
+		t.Fatal(err)
+	}
+	if len(r.ids) != 4 || !slices.Equal(r.ids[:2], []string{"X", "Y"}) {
+		t.Fatalf("expected X Y followed by two flushed events, got %v", r.ids)
+	}
+	checkReorderedIDs(t, r.ids[2:], 2, "A", "B")
+	stats := r.p.Stats()[0]
+	if stats.MatchedEvents != 2 || stats.SkippedEvents != 2 ||
+		stats.InputEvents != 2 || stats.OutputEvents != 2 || stats.BufferedEvents != 0 {
+		t.Errorf("unexpected conditional reorder stats: %+v", stats)
+	}
+}
+
+func TestScheduledReorderFlushDueEventStart(t *testing.T) {
+	p := newScheduledTestPipeline(t, PipelineStep{
+		Transformer: newReorderWindow(t, 5),
+		Schedule:    &schedule.Config{StartAfterEvents: 2, Duration: time.Hour},
+	})
+	r := &conditionalReorderTest{p: p}
+	r.process(t, "", "A", "B")
+	checkNextFlushAt(t, p, time.Time{}, false)
+	r.process(t, "", "C", "D")
+	if !slices.Equal(r.ids, []string{"A", "B"}) {
+		t.Fatalf("before deadline: emitted %v, want [A B]", r.ids)
+	}
+	deadline, ok := p.NextFlushAt()
+	if !ok {
+		t.Fatal("expected schedule deadline after activation")
+	}
+	if err := p.FlushDue(t.Context(), deadline, r.emit); err != nil {
+		t.Fatal(err)
+	}
+	if len(r.ids) != 4 || !slices.Equal(r.ids[:2], []string{"A", "B"}) {
+		t.Fatalf("expected A B followed by two flushed events, got %v", r.ids)
+	}
+	checkReorderedIDs(t, r.ids[2:], 2, "C", "D")
+	checkNextFlushAt(t, p, time.Time{}, false)
+	if got := p.schedules[0].State(); got != schedule.Expired {
+		t.Errorf("state = %v, want Expired", got)
+	}
+	stats := p.Stats()[0]
+	if stats.InputEvents != 2 || stats.OutputEvents != 2 || stats.BufferedEvents != 0 {
+		t.Errorf("unexpected reorder stats: %+v", stats)
+	}
+}
+
+func TestScheduledFlushDueWithoutEvents(t *testing.T) {
+	p := newScheduledTestPipeline(t, PipelineStep{
+		Transformer: newReorderWindow(t, 5),
+		Schedule:    &schedule.Config{StartAfter: 10 * time.Second, Duration: 30 * time.Second},
+	})
+	deadline := time.Unix(1000, 0).Add(40 * time.Second)
+	if got := p.schedules[0].State(); got != schedule.Pending {
+		t.Fatalf("initial state = %v, want Pending", got)
+	}
+	checkNextFlushAt(t, p, deadline, true)
+	if err := p.FlushDue(t.Context(), deadline, unexpectedEmit(t)); err != nil {
+		t.Fatal(err)
+	}
+	if got := p.schedules[0].State(); got != schedule.Expired {
+		t.Errorf("state = %v, want Expired", got)
+	}
+	if got := p.Stats()[0]; got != (TransformerStats{Name: "reorder"}) {
+		t.Errorf("expected zero counters, got %+v", got)
+	}
+	checkNextFlushAt(t, p, time.Time{}, false)
+}
+
+func TestScheduledFlushDueError(t *testing.T) {
+	failure := errors.New("scheduled flush failed")
+	p := newScheduledTestPipeline(t, PipelineStep{
+		Transformer: bufferedTestStage(nil, failure),
+		Schedule:    &schedule.Config{Duration: time.Minute},
+	})
+	deadline := time.Unix(1000, 0).Add(time.Minute)
+	err := p.FlushDue(t.Context(), deadline, unexpectedEmit(t))
+	checkScheduledFailure(t, p, err, failure, TransformerStats{Name: "buffered", FlushErrors: 1})
+	checkNextFlushAt(t, p, time.Time{}, false)
+}
+
+func TestScheduledFlushDueCancellation(t *testing.T) {
+	ctx, cancel := context.WithCancelCause(t.Context())
+	failure := errors.New("shutdown requested")
+	cancel(failure)
+	stage := pipelineTestStage{
+		name: "cancelled",
+		flush: func() ([]event.Event, error) {
+			t.Fatal("Flush called after cancellation")
+			return nil, nil
+		},
+	}
+	p := newScheduledTestPipeline(t, PipelineStep{
+		Transformer: stage,
+		Schedule:    &schedule.Config{Duration: time.Minute},
+	})
+	deadline := time.Unix(1000, 0).Add(time.Minute)
+	if err := p.FlushDue(ctx, deadline, unexpectedEmit(t)); !errors.Is(err, failure) {
+		t.Fatalf("FlushDue error = %v, want %v", err, failure)
+	}
+	if got := p.Stats()[0].FlushErrors; got != 0 {
+		t.Errorf("flush errors = %d, want 0", got)
+	}
+	if got := p.schedules[0].State(); got != schedule.Active {
+		t.Errorf("state = %v, want Active", got)
+	}
+	checkNextFlushAt(t, p, deadline, true)
+}
+
 func unexpectedEmit(t *testing.T) func(event.Event) error {
 	return func(e event.Event) error {
 		t.Fatalf("unexpected emission of event %q", e.ID)
@@ -406,7 +864,7 @@ func unexpectedEmit(t *testing.T) func(event.Event) error {
 func checkScheduledFailure(t *testing.T, p *Pipeline, err, failure error, want ...TransformerStats) {
 	t.Helper()
 	if !errors.Is(err, failure) {
-		t.Fatalf("Process error = %v, want %v", err, failure)
+		t.Fatalf("pipeline error = %v, want %v", err, failure)
 	}
 	if got := p.schedules[0].State(); got != schedule.Expired {
 		t.Errorf("schedule state = %v, want Expired", got)
