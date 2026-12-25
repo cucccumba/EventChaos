@@ -152,9 +152,11 @@ func runScenario(
 	var jsonReportErr error
 
 	if result.ScenarioName != "" {
+		result.TotalDuration = finishedAt.Sub(startedAt)
 		humanReportErr = printReport(
 			stderr,
 			result,
+			runErr,
 		)
 	}
 

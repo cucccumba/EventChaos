@@ -5,12 +5,14 @@ import (
 	"io"
 
 	"github.com/cucccumba/eventchaos/internal/engine"
+	"github.com/cucccumba/eventchaos/internal/report"
 	"github.com/cucccumba/eventchaos/internal/runner"
 )
 
 func printReport(
 	writer io.Writer,
 	result runner.Result,
+	runErr error,
 ) error {
 	if result.Mode == runner.ModeProxy {
 		return printProxyReport(
@@ -22,12 +24,14 @@ func printReport(
 	return printStreamingReport(
 		writer,
 		result,
+		report.TerminationReason(result, runErr),
 	)
 }
 
 func printStreamingReport(
 	writer io.Writer,
 	result runner.Result,
+	reason string,
 ) error {
 	stats := result.Stats
 
@@ -37,12 +41,16 @@ func printStreamingReport(
 			"Seed: %d\n"+
 			"Input: %d\n"+
 			"Published: %d\n"+
-			"Duration: %s\n",
+			"Total duration: %s\n"+
+			"Processing duration: %s\n"+
+			"Termination: %s\n",
 		result.ScenarioName,
 		result.Seed,
 		stats.InputEvents,
 		stats.PublishedEvents,
+		result.TotalDuration,
 		stats.Duration,
+		reason,
 	)
 	if err != nil {
 		return err

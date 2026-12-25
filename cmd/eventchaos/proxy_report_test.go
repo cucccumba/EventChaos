@@ -56,7 +56,7 @@ func TestPrintProxyReport(t *testing.T) {
 	}
 
 	var output bytes.Buffer
-	if err := printReport(&output, result); err != nil {
+	if err := printReport(&output, result, nil); err != nil {
 		t.Fatal(err)
 	}
 	const want = `Scenario: proxy-test
@@ -102,7 +102,7 @@ Close code: 1000
 func TestPrintProxyReportWithoutStats(t *testing.T) {
 	var output bytes.Buffer
 	result := runner.Result{Mode: runner.ModeProxy, ScenarioName: "startup-failure", Seed: 42}
-	if err := printReport(&output, result); err != nil {
+	if err := printReport(&output, result, nil); err != nil {
 		t.Fatal(err)
 	}
 	const want = "Scenario: startup-failure\nMode: proxy\nSeed: 42\nProxy statistics unavailable\n"

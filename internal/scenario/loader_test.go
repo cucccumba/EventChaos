@@ -68,6 +68,48 @@ func TestDecodeLimits(t *testing.T) {
 	}
 }
 
+func TestDecodeNullLimits(t *testing.T) {
+	for _, field := range []string{"max_input_events", "max_published_events", "max_duration"} {
+		for _, value := range []string{"null", "", "~", "NULL"} {
+			t.Run(field+"="+value, func(t *testing.T) {
+				input := validScenario + "limits:\n  " + field + ": " + value + "\n"
+				_, err := Decode(strings.NewReader(input))
+				want := "limits." + field + " must not be null"
+				if err == nil || !strings.Contains(err.Error(), want) {
+					t.Fatalf("got %v, want error containing %q", err, want)
+				}
+			})
+		}
+	}
+}
+
+func TestDecodeLimitsMapping(t *testing.T) {
+	for _, tc := range []struct{ yaml, want string }{
+		{"limits: null", "limits must not be null"},
+		{"limits:", "limits must not be null"},
+		{"limits: {<<: {max_input_events: null}}", "limits.max_input_events must not be null"},
+		{"limits: {typo: 1}", "field typo not found"},
+		{"limits: {}", ""},
+		{"limits: {max_input_events: 100}", ""},
+	} {
+		t.Run(tc.yaml, func(t *testing.T) {
+			sc, err := Decode(strings.NewReader(validScenario + tc.yaml))
+			if tc.want != "" {
+				if err == nil || !strings.Contains(err.Error(), tc.want) {
+					t.Fatalf("got %v, want error containing %q", err, tc.want)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := sc.Validate(); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+}
+
 func TestDecodeInvalidLimits(t *testing.T) {
 	for _, tc := range []struct {
 		field, value, want string

@@ -146,7 +146,8 @@ Partial statistics may be available when execution fails.
 
 `duration_ms` represents the complete scenario execution lifecycle, including configuration loading, validation, component initialization, execution, and resource cleanup.
 
-It does not include report serialization.
+The streaming CLI displays the same interval as `Total duration` and reports
+engine time separately as `Processing duration`. Both exclude report serialization.
 
 ## Exit Codes
 

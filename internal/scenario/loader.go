@@ -88,6 +88,10 @@ func DecodeWithEnv(
 		)
 	}
 
+	if err := checkNullLimits(&doc); err != nil {
+		return nil, fmt.Errorf("decode scenario: %w", err)
+	}
+
 	data, err := yaml.Marshal(&doc)
 	if err != nil {
 		return nil, errors.New(
@@ -115,4 +119,32 @@ func DecodeWithEnv(
 	}
 
 	return sc, nil
+}
+
+// Keep explicit nulls visible before decoding into pointers. Decoding into
+// nodes also lets YAML resolve merge keys at both mapping levels.
+func checkNullLimits(doc *yaml.Node) error {
+	var root struct {
+		Limits yaml.Node `yaml:"limits"`
+	}
+	if err := doc.Decode(&root); err != nil {
+		return err
+	}
+	if root.Limits.IsZero() {
+		return nil
+	}
+	if root.Limits.ShortTag() == "!!null" {
+		return errors.New("limits must not be null")
+	}
+
+	var fields map[string]yaml.Node
+	if err := root.Limits.Decode(&fields); err != nil {
+		return err
+	}
+	for _, key := range []string{"max_input_events", "max_published_events", "max_duration"} {
+		if value, ok := fields[key]; ok && value.ShortTag() == "!!null" {
+			return fmt.Errorf("limits.%s must not be null", key)
+		}
+	}
+	return nil
 }

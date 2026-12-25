@@ -123,6 +123,11 @@ func mapStats(stats engine.Stats) ExecutionStats {
 	return result
 }
 
+func TerminationReason(result runner.Result, runErr error) string {
+	status, _ := classifyError(runErr)
+	return resolveTerminationReason(result, status)
+}
+
 func resolveTerminationReason(
 	result runner.Result,
 	status Status,
