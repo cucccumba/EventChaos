@@ -63,6 +63,27 @@ jobs:
           files: ./coverage.out
           fail_ci_if_error: true
 
+  stress:
+    name: WebSocket stress tests
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: false
+
+      - name: Run stress tests
+        run: |
+          go test -race -shuffle=on -count=50 \
+            ./internal/source/websocket/... \
+            ./internal/sink/websocket/... \
+            ./internal/proxy/websocket/...
+
   build:
     name: Build (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
