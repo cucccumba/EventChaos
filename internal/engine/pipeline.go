@@ -8,16 +8,19 @@ import (
 
 	"github.com/cucccumba/eventchaos/internal/event"
 	"github.com/cucccumba/eventchaos/internal/matcher"
+	"github.com/cucccumba/eventchaos/internal/schedule"
 )
 
 type Pipeline struct {
-	steps []PipelineStep
-	stats []TransformerStats
+	steps     []PipelineStep
+	stats     []TransformerStats
+	schedules []*schedule.Schedule
 }
 
 type PipelineStep struct {
 	Transformer Transformer
 	Matcher     matcher.EventMatcher
+	Schedule    *schedule.Config
 }
 
 func NewPipeline(transformers ...Transformer) *Pipeline {
@@ -40,6 +43,8 @@ func NewPipelineWithSteps(
 ) (*Pipeline, error) {
 	stats := make([]TransformerStats, len(steps))
 
+	steps = slices.Clone(steps)
+
 	for i, step := range steps {
 		if step.Transformer == nil {
 			return nil, fmt.Errorf("step %d: transformer must not be nil", i)
@@ -51,12 +56,24 @@ func NewPipelineWithSteps(
 			}
 		}
 
+		if step.Schedule != nil {
+			if err := step.Schedule.Validate(); err != nil {
+				return nil, fmt.Errorf(
+					"step %d: schedule: %w",
+					i,
+					err,
+				)
+			}
+			cfg := *step.Schedule
+			steps[i].Schedule = &cfg
+		}
+
 		stats[i].Name = step.Transformer.Name()
 		stats[i].Conditional = step.Matcher != nil
 	}
 
 	return &Pipeline{
-		steps: slices.Clone(steps),
+		steps: steps,
 		stats: stats,
 	}, nil
 }

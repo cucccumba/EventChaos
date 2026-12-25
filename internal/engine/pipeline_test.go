@@ -11,6 +11,7 @@ import (
 	"github.com/cucccumba/eventchaos/internal/event"
 	"github.com/cucccumba/eventchaos/internal/matcher"
 	"github.com/cucccumba/eventchaos/internal/metrics"
+	"github.com/cucccumba/eventchaos/internal/schedule"
 	"github.com/cucccumba/eventchaos/internal/transform/drop"
 	"github.com/cucccumba/eventchaos/internal/transform/duplicate"
 	"github.com/cucccumba/eventchaos/internal/transform/reorder"
@@ -91,6 +92,88 @@ func TestNewPipelineWithStepsValidation(t *testing.T) {
 				t.Fatalf("got pipeline %v, error %v, want step 1 error containing %q", p, err, tc.want)
 			}
 		})
+	}
+}
+
+func TestNewPipelineWithValidSchedule(t *testing.T) {
+	cfg := schedule.Config{StartAfter: time.Second, Duration: time.Minute, MaxEvents: 10}
+	p, err := NewPipelineWithSteps(PipelineStep{
+		Transformer: pipelineTestStage{name: "scheduled"},
+		Schedule:    &cfg,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := p.steps[0].Schedule; got == nil || *got != cfg {
+		t.Errorf("schedule = %+v, want %+v", got, cfg)
+	}
+}
+
+func TestNewPipelineWithInvalidSchedule(t *testing.T) {
+	stage := pipelineTestStage{name: "scheduled"}
+	p, err := NewPipelineWithSteps(
+		PipelineStep{Transformer: stage},
+		PipelineStep{
+			Transformer: stage,
+			Schedule:    &schedule.Config{StartAfter: time.Second, StartAfterEvents: 1},
+		},
+	)
+	const want = "step 1: schedule: start_after and start_after_events are mutually exclusive"
+	if p != nil || err == nil || !strings.Contains(err.Error(), want) {
+		t.Fatalf("got pipeline %v, error %v, want nil pipeline and error containing %q", p, err, want)
+	}
+}
+
+func TestNewPipelineWithEmptySchedule(t *testing.T) {
+	stage := pipelineTestStage{name: "unlimited"}
+	p, err := NewPipelineWithSteps(
+		PipelineStep{Transformer: stage},
+		PipelineStep{Transformer: stage, Schedule: &schedule.Config{}},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := p.steps[0].Schedule; got != nil {
+		t.Errorf("omitted schedule = %+v, want nil", got)
+	}
+	if got := p.steps[1].Schedule; got == nil || *got != (schedule.Config{}) {
+		t.Errorf("explicit empty schedule = %+v, want empty config", got)
+	}
+}
+
+func TestNewPipelineWithMatcherAndSchedule(t *testing.T) {
+	cfg := schedule.Config{MaxEvents: 5}
+	p, err := NewPipelineWithSteps(PipelineStep{
+		Transformer: pipelineTestStage{name: "conditional"},
+		Matcher:     matcher.KeyMatcher{Matcher: matcher.ExactMatcher{Expected: []byte("match")}},
+		Schedule:    &cfg,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	step := p.steps[0]
+	if step.Matcher == nil || !step.Matcher.Match(event.Event{Key: []byte("match")}) {
+		t.Error("pipeline did not retain the key matcher")
+	}
+	if step.Schedule == nil || *step.Schedule != cfg {
+		t.Errorf("schedule = %+v, want %+v", step.Schedule, cfg)
+	}
+}
+
+func TestPipelineCopiesScheduleConfig(t *testing.T) {
+	cfg := schedule.Config{StartAfterEvents: 2, MaxEvents: 5, Duration: time.Minute}
+	want := cfg
+	p, err := NewPipelineWithSteps(PipelineStep{
+		Transformer: pipelineTestStage{name: "scheduled"},
+		Schedule:    &cfg,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	cfg = schedule.Config{StartAfter: time.Second, MaxEvents: 1, Duration: time.Hour}
+	if got := p.steps[0].Schedule; got == nil || *got != want {
+		t.Errorf("schedule after changing original config = %+v, want %+v", got, want)
 	}
 }
 
