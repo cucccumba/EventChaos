@@ -177,6 +177,122 @@ func TestPipelineCopiesScheduleConfig(t *testing.T) {
 	}
 }
 
+func initTestSchedules(t *testing.T, p *Pipeline, startedAt time.Time) {
+	t.Helper()
+	if err := p.initSchedules(startedAt); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestPipelineInitSchedules(t *testing.T) {
+	steps := []PipelineStep{
+		{
+			Transformer: pipelineTestStage{name: "first"},
+			Schedule:    &schedule.Config{StartAfterEvents: 10},
+		},
+		{Transformer: pipelineTestStage{name: "second"}},
+		{
+			Transformer: pipelineTestStage{name: "third"},
+			Schedule:    &schedule.Config{Duration: time.Minute},
+		},
+	}
+	p, err := NewPipelineWithSteps(steps...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	initTestSchedules(t, p, time.Unix(1000, 0))
+	if len(p.schedules) != 3 || p.schedules[0] == nil || p.schedules[1] != nil || p.schedules[2] == nil {
+		t.Fatalf("expected schedules only for first and third steps, got %v", p.schedules)
+	}
+	if got := p.schedules[0].State(); got != schedule.Pending {
+		t.Errorf("first state = %v, want Pending", got)
+	}
+	if got := p.schedules[2].State(); got != schedule.Active {
+		t.Errorf("third state = %v, want Active", got)
+	}
+}
+
+func TestPipelineSchedulesShareStartTime(t *testing.T) {
+	p, err := NewPipelineWithSteps(
+		PipelineStep{
+			Transformer: pipelineTestStage{name: "first"},
+			Schedule:    &schedule.Config{StartAfter: 10 * time.Second, Duration: 30 * time.Second},
+		},
+		PipelineStep{
+			Transformer: pipelineTestStage{name: "second"},
+			Schedule:    &schedule.Config{StartAfter: 20 * time.Second, Duration: time.Minute},
+		},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	startedAt := time.Unix(1000, 0)
+	initTestSchedules(t, p, startedAt)
+	for i, offset := range []time.Duration{40 * time.Second, 80 * time.Second} {
+		want := startedAt.Add(offset)
+		if got, ok := p.schedules[i].ExpiresAt(); !ok || !got.Equal(want) {
+			t.Errorf("step %d: ExpiresAt() = (%v, %t), want (%v, true)", i, got, ok, want)
+		}
+	}
+}
+
+func TestPipelineSchedulesAreIndependent(t *testing.T) {
+	cfg := &schedule.Config{MaxEvents: 1}
+	p, err := NewPipelineWithSteps(
+		PipelineStep{Transformer: pipelineTestStage{name: "first"}, Schedule: cfg},
+		PipelineStep{Transformer: pipelineTestStage{name: "second"}, Schedule: cfg},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	startedAt := time.Unix(1000, 0)
+	initTestSchedules(t, p, startedAt)
+	if !p.schedules[0].AllowEvent(startedAt) {
+		t.Fatal("first schedule rejected its first event")
+	}
+	if got := p.schedules[0].State(); got != schedule.Expired {
+		t.Errorf("first state = %v, want Expired", got)
+	}
+	if got := p.schedules[1].State(); got != schedule.Active {
+		t.Errorf("second state = %v, want Active", got)
+	}
+}
+
+func TestPipelineReinitializesSchedules(t *testing.T) {
+	p, err := NewPipelineWithSteps(PipelineStep{
+		Transformer: pipelineTestStage{name: "first"},
+		Schedule:    &schedule.Config{MaxEvents: 1},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	startedAt := time.Unix(1000, 0)
+	for run, start := range []time.Time{startedAt, startedAt.Add(time.Minute)} {
+		initTestSchedules(t, p, start)
+		s := p.schedules[0]
+		if got := s.State(); got != schedule.Active {
+			t.Fatalf("run %d: initial state = %v, want Active", run+1, got)
+		}
+		if !s.AllowEvent(start) {
+			t.Fatalf("run %d: first event rejected", run+1)
+		}
+		if got := s.State(); got != schedule.Expired {
+			t.Fatalf("run %d: state after event = %v, want Expired", run+1, got)
+		}
+	}
+}
+
+func TestPipelineInitSchedulesWithoutSchedules(t *testing.T) {
+	p := NewPipeline(
+		pipelineTestStage{name: "first"},
+		pipelineTestStage{name: "second"},
+	)
+	initTestSchedules(t, p, time.Unix(1000, 0))
+	if len(p.schedules) != 2 || p.schedules[0] != nil || p.schedules[1] != nil {
+		t.Fatalf("expected two nil schedules, got %v", p.schedules)
+	}
+}
+
 func TestPipelineCopiesSteps(t *testing.T) {
 	steps := []PipelineStep{{Transformer: pipelineTestStage{
 		name: "original",

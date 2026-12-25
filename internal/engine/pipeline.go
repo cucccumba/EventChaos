@@ -259,3 +259,28 @@ func (p *Pipeline) Stats() []TransformerStats {
 
 	return result
 }
+
+func (p *Pipeline) initSchedules(startedAt time.Time) error {
+	schedules := make([]*schedule.Schedule, len(p.steps))
+
+	for i, step := range p.steps {
+		if step.Schedule == nil {
+			continue
+		}
+
+		s, err := schedule.New(*step.Schedule, startedAt)
+		if err != nil {
+			return fmt.Errorf(
+				"step %d: schedule: %w",
+				i,
+				err,
+			)
+		}
+
+		schedules[i] = s
+	}
+
+	p.schedules = schedules
+
+	return nil
+}
