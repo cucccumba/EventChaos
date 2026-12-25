@@ -5,6 +5,7 @@ import (
 
 	matchconfig "github.com/cucccumba/eventchaos/internal/scenario/matcher"
 	ws "github.com/cucccumba/eventchaos/internal/scenario/websocket"
+	"github.com/cucccumba/eventchaos/internal/schedule"
 )
 
 type SourceConfig interface {
@@ -95,4 +96,5 @@ func (WebSocketProxyConfig) proxyConfig() {}
 type TransformerStepConfig struct {
 	Transformer TransformerConfig
 	Matcher     matchconfig.EventMatcherConfig
+	Schedule    *schedule.Config
 }
