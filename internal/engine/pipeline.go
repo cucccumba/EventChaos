@@ -334,6 +334,7 @@ func (p *Pipeline) FlushDue(
 
 func (p *Pipeline) Stats() []TransformerStats {
 	result := slices.Clone(p.stats)
+	now := time.Now()
 
 	for i, step := range p.steps {
 		result[i].TransformerMetrics =
@@ -341,7 +342,9 @@ func (p *Pipeline) Stats() []TransformerStats {
 
 		if p.schedules != nil {
 			if s := p.schedules[i]; s != nil {
-				result[i].ScheduleState = s.State().String()
+				snapshot := *s
+				snapshot.Advance(now)
+				result[i].ScheduleState = snapshot.State().String()
 			}
 		}
 	}

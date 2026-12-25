@@ -119,7 +119,7 @@ func TestScheduleMetricsTimedExpiration(t *testing.T) {
 		Transformer: duplicateTestStage(),
 		Schedule:    &schedule.Config{Duration: time.Minute},
 	})
-	want := TransformerStats{Name: "duplicate", Scheduled: true, ScheduleState: "active"}
+	want := TransformerStats{Name: "duplicate", Scheduled: true, ScheduleState: "expired"}
 	checkScheduleMetrics(t, p, want)
 	if err := p.FlushDue(t.Context(), startedAt.Add(time.Minute), unexpectedEmit(t)); err != nil {
 		t.Fatal(err)
@@ -161,7 +161,7 @@ func TestScheduleMetricsDoNotAdvanceSchedule(t *testing.T) {
 	// The window is already in the past, but reading stats must not advance it.
 	for range 3 {
 		checkScheduleMetrics(t, p, TransformerStats{
-			Name: "duplicate", Scheduled: true, ScheduleState: "pending",
+			Name: "duplicate", Scheduled: true, ScheduleState: "expired",
 		})
 	}
 	if got := p.schedules[0].State(); got != schedule.Pending {
