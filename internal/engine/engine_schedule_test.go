@@ -2,6 +2,7 @@ package engine
 
 import (
 	"context"
+	"errors"
 	"io"
 	"slices"
 	"testing"
@@ -113,6 +114,7 @@ type schedulePublication struct {
 type engineScheduleTest struct {
 	p         *Pipeline
 	input     chan string
+	sent      uint64
 	done      chan struct{}
 	published []schedulePublication
 	stats     Stats
@@ -155,6 +157,7 @@ func (r *engineScheduleTest) send(t *testing.T, id string) {
 	t.Helper()
 	select {
 	case r.input <- id:
+		r.sent++
 	case <-r.done:
 		t.Fatalf("engine stopped before input %s: %v", id, r.err)
 	}
@@ -175,11 +178,14 @@ func (r *engineScheduleTest) finish(t *testing.T, want ...schedulePublication) S
 	}
 	stages := r.p.Stats()
 	for i, s := range r.p.schedules {
-		if got := s.State(); got != schedule.Expired {
-			t.Errorf("stage %d state = %v, want Expired", i, got)
-		}
 		if got := stages[i].BufferedEvents; got != 0 {
 			t.Errorf("stage %d buffered events = %d, want 0", i, got)
+		}
+		if s == nil {
+			continue
+		}
+		if got := s.State(); got != schedule.Expired {
+			t.Errorf("stage %d state = %v, want Expired", i, got)
 		}
 	}
 	checkNextFlushAt(t, r.p, time.Time{}, false)
@@ -191,11 +197,228 @@ func (r *engineScheduleTest) finish(t *testing.T, want ...schedulePublication) S
 	if !slices.Equal(r.published, want) {
 		t.Errorf("after EOF: published %v, want %v", r.published, want)
 	}
-	n := uint64(len(want))
-	if r.stats.InputEvents != n || r.stats.PublishedEvents != n || r.stats.TerminationReason != SourceExhausted {
+	if r.stats.InputEvents != r.sent || r.stats.PublishedEvents != uint64(len(want)) ||
+		r.stats.TerminationReason != SourceExhausted {
 		t.Errorf("unexpected engine stats: %+v", r.stats)
 	}
 	return r.stats
+}
+
+func TestEngineScheduleUnscheduledDuplicate(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := startScheduleEngine(t,
+			PipelineStep{Transformer: newReorderWindow(t, 5), Schedule: &schedule.Config{Duration: time.Second}},
+			PipelineStep{Transformer: duplicateTestStage()},
+		)
+		r.send(t, "A")
+		advanceEngineTime(time.Second)
+		r.finish(t, schedulePublication{"A", time.Second}, schedulePublication{"A", time.Second})
+	})
+}
+
+func newEngineSchedulePipeline(t *testing.T, duration time.Duration) *Pipeline {
+	t.Helper()
+	p, err := NewPipelineWithSteps(PipelineStep{
+		Transformer: newReorderWindow(t, 5),
+		Schedule:    &schedule.Config{Duration: duration},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
+
+// The read after the last event must be interrupted and joined before Run returns.
+func blockingScheduleSource(ids ...string) (interruptibleTestSource, func(*testing.T)) {
+	reads := 0
+	stopped := false
+	source := interruptibleTestSource{next: func(ctx context.Context) (event.Event, error) {
+		reads++
+		if reads <= len(ids) {
+			return event.Event{ID: ids[reads-1]}, nil
+		}
+		<-ctx.Done()
+		stopped = true
+		return event.Event{}, context.Cause(ctx)
+	}}
+	checkStopped := func(t *testing.T) {
+		t.Helper()
+		if reads != len(ids)+1 || !stopped {
+			t.Errorf("reads = %d, stopped = %t, want %d reads and stopped", reads, stopped, len(ids)+1)
+		}
+	}
+	return source, checkStopped
+}
+
+func checkScheduleAbort(t *testing.T, p *Pipeline, stats Stats, elapsed time.Duration) {
+	t.Helper()
+	if stats.InputEvents != 1 || stats.PublishedEvents != 0 || stats.Duration != elapsed {
+		t.Errorf("expected one input and no publications after %v, got %+v", elapsed, stats)
+	}
+	s := stats.Transformers[0]
+	if s.BufferedEvents != 1 || s.OutputEvents != 0 || s.ApplyErrors != 0 || s.FlushErrors != 0 {
+		t.Errorf("expected one buffered event and no transformer errors, got %+v", s)
+	}
+	if got := p.schedules[0].State(); got != schedule.Active {
+		t.Errorf("state = %v, want Active", got)
+	}
+}
+
+func TestEngineScheduleCanceledBeforeExpiration(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithCancelCause(t.Context())
+		defer cancel(nil)
+		failure := errors.New("shutdown requested")
+		time.AfterFunc(500*time.Millisecond, func() { cancel(failure) })
+
+		source, checkStopped := blockingScheduleSource("A")
+		p := newEngineSchedulePipeline(t, time.Second)
+		stats, err := New(source, p, engineTestSink(unexpectedEmit(t))).Run(ctx)
+		checkStopped(t)
+		if !errors.Is(err, failure) {
+			t.Fatalf("Run error = %v, want %v", err, failure)
+		}
+		checkScheduleAbort(t, p, stats, 500*time.Millisecond)
+	})
+}
+
+func TestEngineScheduleMaxPublishedEvents(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		source, checkStopped := blockingScheduleSource("A", "B", "C")
+		p := newEngineSchedulePipeline(t, time.Second)
+		var published []string
+		sink := engineTestSink(func(e event.Event) error {
+			published = append(published, e.ID)
+			return nil
+		})
+		stats, err := New(source, p, sink).RunWithLimits(t.Context(), EventLimits{MaxPublishedEvents: 2})
+		checkStopped(t)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if stats.TerminationReason != MaxPublishedEvents || stats.Duration != time.Second ||
+			stats.InputEvents != 3 || stats.PublishedEvents != 2 || len(published) != 2 {
+			t.Fatalf("published %v, stats %+v", published, stats)
+		}
+		if published[0] == published[1] {
+			t.Errorf("expected distinct events, got %v", published)
+		}
+		s := stats.Transformers[0]
+		if s.InputEvents != 3 || s.OutputEvents != 3 || s.BufferedEvents != 0 || s.FlushErrors != 0 {
+			t.Errorf("unexpected reorder stats: %+v", s)
+		}
+		if got := p.schedules[0].State(); got != schedule.Expired {
+			t.Errorf("state = %v, want Expired", got)
+		}
+	})
+}
+
+func TestEngineScheduleMaxInputEvents(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		input := &engineTestSource{ids: []string{"A", "B", "C"}, end: io.EOF}
+		p := newEngineSchedulePipeline(t, time.Second)
+		r := &conditionalReorderTest{p: p}
+		engine := New(interruptibleTestSource{next: input.Next}, p, engineTestSink(r.emit))
+		stats, err := engine.RunWithLimits(t.Context(), EventLimits{MaxInputEvents: 2})
+		if err != nil {
+			t.Fatal(err)
+		}
+		checkReorderedIDs(t, r.ids, 2, "A", "B")
+		if input.reads != 2 || stats.TerminationReason != MaxInputEvents || stats.Duration != 0 ||
+			stats.InputEvents != 2 || stats.PublishedEvents != 2 || stats.Transformers[0].BufferedEvents != 0 {
+			t.Errorf("reads = %d, stats %+v", input.reads, stats)
+		}
+		if got := p.schedules[0].State(); got != schedule.Active {
+			t.Errorf("state = %v, want Active", got)
+		}
+	})
+}
+
+func TestEngineScheduleMaxDuration(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithTimeout(t.Context(), 500*time.Millisecond)
+		defer cancel()
+		source, checkStopped := blockingScheduleSource("A")
+		p := newEngineSchedulePipeline(t, 2*time.Second)
+		stats, err := New(source, p, engineTestSink(unexpectedEmit(t))).Run(ctx)
+		checkStopped(t)
+		if !errors.Is(err, context.DeadlineExceeded) {
+			t.Fatalf("Run error = %v, want DeadlineExceeded", err)
+		}
+		checkScheduleAbort(t, p, stats, 500*time.Millisecond)
+	})
+}
+
+func TestEngineScheduleSinkError(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		source, checkStopped := blockingScheduleSource("A", "B", "C")
+		p := newEngineSchedulePipeline(t, time.Second)
+		failure := errors.New("sink unavailable")
+		writes := 0
+		sink := engineTestSink(func(event.Event) error {
+			writes++
+			return failure
+		})
+		stats, err := New(source, p, sink).Run(t.Context())
+		checkStopped(t)
+		if !errors.Is(err, failure) {
+			t.Fatalf("Run error = %v, want %v", err, failure)
+		}
+		if writes != 1 || stats.InputEvents != 3 || stats.PublishedEvents != 0 || stats.Duration != time.Second {
+			t.Errorf("writes = %d, stats %+v", writes, stats)
+		}
+		s := stats.Transformers[0]
+		if s.OutputEvents != 3 || s.BufferedEvents != 0 || s.FlushErrors != 0 {
+			t.Errorf("unexpected reorder stats: %+v", s)
+		}
+		if got := p.schedules[0].State(); got != schedule.Expired {
+			t.Errorf("state = %v, want Expired", got)
+		}
+	})
+}
+
+func TestEngineScheduleSourceError(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		failure := errors.New("source disconnected")
+		input := &engineTestSource{ids: []string{"A"}, end: failure}
+		source := interruptibleTestSource{next: func(ctx context.Context) (event.Event, error) {
+			if input.reads == 1 {
+				select {
+				case <-time.After(100 * time.Millisecond):
+				case <-ctx.Done():
+					return event.Event{}, context.Cause(ctx)
+				}
+			}
+			return input.Next(ctx)
+		}}
+		p := newEngineSchedulePipeline(t, time.Second)
+		stats, err := New(source, p, engineTestSink(unexpectedEmit(t))).Run(t.Context())
+		if !errors.Is(err, failure) {
+			t.Fatalf("Run error = %v, want %v", err, failure)
+		}
+		checkScheduleAbort(t, p, stats, 100*time.Millisecond)
+	})
+}
+
+func TestEngineScheduleEOFFlush(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		input := &engineTestSource{ids: []string{"A", "B"}, end: io.EOF}
+		p := newEngineSchedulePipeline(t, time.Hour)
+		r := &conditionalReorderTest{p: p}
+		engine := New(interruptibleTestSource{next: input.Next}, p, engineTestSink(r.emit))
+		stats, err := engine.Run(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		checkReorderedIDs(t, r.ids, 2, "A", "B")
+		if input.reads != 3 || stats.TerminationReason != SourceExhausted || stats.Duration != 0 ||
+			stats.InputEvents != 2 || stats.PublishedEvents != 2 || stats.Transformers[0].BufferedEvents != 0 {
+			t.Errorf("reads = %d, stats %+v", input.reads, stats)
+		}
+		if got := p.schedules[0].State(); got != schedule.Active {
+			t.Errorf("state = %v, want Active", got)
+		}
+	})
 }
 
 func TestEngineScheduleDelayedActivation(t *testing.T) {
