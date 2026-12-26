@@ -4,6 +4,8 @@ All notable changes to EventChaos will be documented in this file.
 
 ## [Unreleased]
 
+## [0.1.0-alpha.5] - 2026-12-26
+
 ### Added
 
 - Conditional event matching for all supported transformers.
